@@ -2,23 +2,31 @@
 
 *[Italiano](README.it.md)*
 
-A from-scratch reimplementation of **MetaSTGAT** ([Wang et al., 2022, Knowledge-Based Systems](https://doi.org/10.1016/j.knosys.2022.109166)), a reinforcement-learning architecture that coordinates the traffic lights of a road network through graph attention. This project extends it with a reward that targets worst-case waiting time, runs a full ablation study, and tests generalization to road networks never seen in training. It is the code of my thesis.
+The code of my Master's thesis: an experimental study of multi-agent reinforcement learning for traffic signal control, focused on the trade-off between network efficiency (average travel time), the longest wait of any single vehicle, and generalization to road networks never seen in training. The starting architecture is **MetaSTGAT** ([Wang et al., 2022, Knowledge-Based Systems](https://doi.org/10.1016/j.knosys.2022.109166)), which coordinates the traffic lights of a network through graph attention and is reimplemented here from scratch. The MetaSTGAT-Pro variants add state features and a reward term for worst-case waiting time; the thesis measures their effect with a sweep of that reward weight, an ablation study and a comparison of spatial mechanisms.
+
+The full thesis (in Italian) is not published; it is available on request.
 
 ## Results
 
-On seven held-out test configurations (grid sizes, lane lengths and traffic densities never used in training), averaged over 5 traffic seeds:
+Simulation results (CityFlow) on seven held-out test configurations: synthetic grid networks whose size, lane length and traffic density were never used in training, each averaged over 5 traffic seeds.
 
 | | Fixed-Time | Max-Pressure | **MetaSTGAT-Pro** |
 |---|---:|---:|---:|
 | Worst-case wait, any single vehicle | 1311 s | 1637 s | **792 s** |
 | Average travel time | | best | +1% vs. Max-Pressure |
 
-**MetaSTGAT-Pro cuts the longest wait of any single vehicle by 52% relative to Max-Pressure** (Varaiya, 2013, the standard reactive baseline used in real traffic systems), at a 1% cost in network-wide average travel time.
+With the reference reward weight (alpha = 0.08), the longest wait of any single vehicle is **52% lower** for MetaSTGAT-Pro than for Max-Pressure (Varaiya, 2013, a standard reactive baseline in the literature), and the network-wide average travel time is 1% higher.
 
-Two follow-up studies isolate where the gain comes from:
+Two follow-up studies examine which components this difference depends on:
 
-- **Ablation.** Removing only the state and reward terms that target worst-case wait, with the rest of the architecture and training unchanged, erases the advantage: worst-case wait rises by **85%**, close to the original paper's behavior.
-- **Spatial mechanism.** Replacing graph attention (GAT) with plain graph convolution (GCN), same reward and state, also erases it: the GAT model's worst-case wait is **54% lower** than the GCN model's. A SONAR-style wave-propagation layer (graph Laplacian oscillator) matches GAT through a different mechanism.
+- **Ablation.** When only the state and reward terms that target worst-case wait are removed, with the rest of the architecture and training unchanged, the worst-case wait is **85%** higher, close to the original paper's configuration.
+- **Spatial mechanism.** When graph attention (GAT) is replaced by plain graph convolution (GCN), with the same reward and state, the worst-case wait of the GAT model is **54% lower** than that of the GCN model. A SONAR-style wave-propagation layer (graph Laplacian oscillator) gives results similar to GAT through a different mechanism.
+
+## Limitations
+
+- All networks are synthetic regular grids (4x4 to 6x6) with the same speed limit on every lane (40 km/h). Real networks have irregular layouts and mixed road types.
+- The agents read exact vehicle counts and waiting times from the simulator, up to about 144 m from the stop line. Real detectors are noisy and can fail, so this level of observability is not guaranteed outside simulation.
+- The comparison covers two non-learned baselines (Fixed-Time, Max-Pressure) and the original MetaSTGAT configuration (`ablation_paper`); other reinforcement-learning controllers, such as CoLight or PressLight, were not re-run.
 
 ## Quick start
 

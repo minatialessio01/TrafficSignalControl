@@ -2,23 +2,31 @@
 
 *[English](README.md)*
 
-Reimplementazione da zero di **MetaSTGAT** ([Wang et al., 2022, Knowledge-Based Systems](https://doi.org/10.1016/j.knosys.2022.109166)), un'architettura di reinforcement learning che coordina i semafori di una rete stradale tramite graph attention. Il progetto la estende con una reward che penalizza l'attesa nel caso peggiore, ne misura ogni componente con uno studio di ablation e ne verifica la generalizzazione su reti mai viste in training. È il codice della mia tesi.
+Il codice della mia tesi magistrale: uno studio sperimentale sul reinforcement learning multi-agente per il controllo semaforico, centrato sul compromesso tra efficienza della rete (travel time medio), attesa massima di un singolo veicolo e generalizzazione a reti mai viste in training. L'architettura di partenza è **MetaSTGAT** ([Wang et al., 2022, Knowledge-Based Systems](https://doi.org/10.1016/j.knosys.2022.109166)), che coordina i semafori di una rete tramite graph attention, qui reimplementata da zero. Le varianti MetaSTGAT-Pro aggiungono feature di stato e un termine di reward per l'attesa nel caso peggiore; la tesi ne misura l'effetto variando il peso di quel termine, con uno studio di ablation e con un confronto tra meccanismi spaziali.
+
+La tesi completa (in italiano) non è pubblicata; è disponibile su richiesta.
 
 ## Risultati
 
-Su sette configurazioni di test mai usate in training (dimensione della griglia, lunghezza delle corsie e densità di traffico diverse), media su 5 seed di traffico:
+Risultati in simulazione (CityFlow) su sette configurazioni di test mai usate in training: reti sintetiche a griglia con dimensione, lunghezza delle corsie e densità di traffico diverse, ciascuna con media su 5 seed di traffico.
 
 | | Fixed-Time | Max-Pressure | **MetaSTGAT-Pro** |
 |---|---:|---:|---:|
 | Attesa massima di un singolo veicolo | 1311 s | 1637 s | **792 s** |
 | Travel time medio | | migliore | +1% rispetto a Max-Pressure |
 
-**MetaSTGAT-Pro riduce del 52% l'attesa massima di un singolo veicolo rispetto a Max-Pressure** (Varaiya, 2013, la baseline reattiva di riferimento nei sistemi reali), al costo dell'1% sul travel time medio della rete.
+Con il peso di riferimento nella reward (alpha = 0.08), l'attesa massima di un singolo veicolo è **più bassa del 52%** con MetaSTGAT-Pro che con Max-Pressure (Varaiya, 2013, una baseline reattiva di riferimento in letteratura), e il travel time medio della rete è più alto dell'1%.
 
-Due studi successivi isolano l'origine del vantaggio:
+Due studi successivi esaminano da quali componenti dipende questa differenza:
 
-- **Ablation.** Togliendo solo i termini di stato e reward legati all'attesa massima, con architettura e training invariati, il vantaggio sparisce: l'attesa massima sale dell'**85%**, vicino al comportamento del paper originale.
-- **Meccanismo spaziale.** Sostituendo la graph attention (GAT) con una convoluzione su grafo (GCN), a parità di reward e stato, il vantaggio sparisce di nuovo: l'attesa massima del modello GAT è più bassa del **54%** rispetto alla versione GCN. Uno strato SONAR (oscillatore sul Laplaciano del grafo) raggiunge lo stesso risultato di GAT con un meccanismo diverso.
+- **Ablation.** Togliendo solo i termini di stato e reward legati all'attesa massima, con architettura e training invariati, l'attesa massima è più alta dell'**85%**, vicina alla configurazione del paper originale.
+- **Meccanismo spaziale.** Sostituendo la graph attention (GAT) con una convoluzione su grafo (GCN), a parità di reward e stato, l'attesa massima del modello GAT è più bassa del **54%** rispetto alla versione GCN. Uno strato SONAR (oscillatore sul Laplaciano del grafo) dà risultati simili a GAT con un meccanismo diverso.
+
+## Limiti
+
+- Tutte le reti sono griglie sintetiche regolari (da 4x4 a 6x6) con lo stesso limite di velocità su ogni corsia (40 km/h). Le reti reali hanno geometrie irregolari e tipi di strada diversi.
+- Gli agenti leggono dal simulatore il numero esatto di veicoli e i tempi di attesa, fino a circa 144 m dalla linea di arresto. I sensori reali sono rumorosi e possono guastarsi, quindi questo livello di osservabilità non è garantito fuori dalla simulazione.
+- Il confronto riguarda due baseline non apprese (Fixed-Time, Max-Pressure) e la configurazione originale di MetaSTGAT (`ablation_paper`); altri controllori basati su reinforcement learning, come CoLight o PressLight, non sono stati rieseguiti.
 
 ## Avvio rapido
 
