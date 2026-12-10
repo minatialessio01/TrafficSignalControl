@@ -12,7 +12,6 @@ import csv
 import json
 import os
 import signal
-import sys
 import time
 from datetime import datetime
 from typing import Optional
@@ -37,8 +36,8 @@ class TrainingLogger:
         self.run_name = run_name
 
         os.makedirs(output_dir, exist_ok=True)
-        # I checkpoint periodici vivono in una sottocartella dedicata (riordino
-        # del 12/9/2026, vedi results/REORGANIZATION.md): best_model.pt/
+        # I checkpoint periodici vivono in una sottocartella dedicata:
+        # best_model.pt/
         # final_model.pth/selected_model.pth restano invece alla radice, sono
         # i "puntatori" cercati da scripts/test.py::_find_checkpoint().
         self.checkpoint_dir = os.path.join(output_dir, "checkpoints")

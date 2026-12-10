@@ -128,10 +128,10 @@ non aggiungeva informazione che il TMK potesse elaborare diversamente dal SMK.
 
 | Reward | Formula | Quando si usa |
 |---|---|---|
-| **Custom** (default, modello Pro) | `(Passed − Incoming − α·MaxRedWait − Penalty) / 100`, clip `[-10, 0]` — `Passed − Incoming` è un termine throughput, `α·MaxRedWait` un termine di equità pesato dallo sweep su α (0.5/0.2/0.1/0.0), `Penalty=50` se un verde non fa passare nessuno pur avendo veicoli in coda | Preset `pro`/`temporal`/`rl_core`/`replay_stability` |
+| **Custom** (default, modello Pro) | `(Passed − Incoming − α·MaxRedWait − Penalty) / 100`, clip `[-10, 0]` — `Passed − Incoming` è un termine throughput, `α·MaxRedWait` un termine di equità pesato dallo sweep su α (0.5/0.2/0.1/0.0), `Penalty=50` se un verde non fa passare nessuno pur avendo veicoli in coda | Preset `pro`/`temporal`/`single_dqn`/`vanilla_buffer` |
 | **Paper** (Wang et al., 2022) | `-P_i / 100`, `P_i` = veicoli in ingresso − veicoli in uscita dell'intero incrocio | Preset `paper`/`environment` (fedeltà all'originale per l'ablation study) |
 
-**Il clip `[-10, 0]` (corretto il 14/9/2026, era `[-20, 5]`)**: `Passed` è un
+**Il clip `[-10, 0]` (corretto, era `[-20, 5]`)**: `Passed` è un
 sottoinsieme di `Incoming` per costruzione (`Passed = |in_t0 \ in_t1|`), quindi
 `Passed ≤ Incoming` sempre e il numeratore è sempre `≤ 0` — il lato `+5` del
 vecchio clip non era mai raggiungibile, non per rarità ma per costruzione
@@ -145,7 +145,7 @@ più). Worst case fisico con α=0.5 (il più alto dello sweep):
 non era mai raggiunto nemmeno nel caso limite assoluto. Il nuovo clip
 `[-10, 0]` riflette il range realmente utilizzabile con queste config; non
 cambia alcun risultato già ottenuto, dato che il vecchio clip non tagliava mai
-nulla nella pratica (i modelli allenati prima di questa data restano validi).
+nulla nella pratica (i modelli allenati prima di questa correzione restano validi).
 
 **Perché non pressione pura per il modello Pro**: la reward custom è già,
 nello spirito, "pressione + attesa" — incentiva il deflusso reale
@@ -162,8 +162,8 @@ allenare direttamente sulla pressione invece che sul throughput non ha
 chiuso il gap con MaxPressure. Il gap sembra strutturale (vedi §6), non un
 problema di segnale di reward.
 
-**Sperimentato e scartato (15/9/2026, rimosso dal codice lo stesso giorno)**:
-due varianti aggiuntive esplorate nella stessa giornata, entrambe eliminate
+**Sperimentato e scartato (rimosso dal codice)**:
+due varianti aggiuntive esplorate, entrambe eliminate
 su decisione esplicita — la reward ufficiale resta `Passed − Incoming` per
 il modello Pro e `-P_i` con `incoming` a t+1 per `paper` (nessuna delle due
 tocca il codice attuale, che non ha più i flag corrispondenti):
@@ -174,7 +174,7 @@ tocca il codice attuale, che non ha più i flag corrispondenti):
 - `use_phase_pressure_reward_term` — sostituiva il primo termine con
   `-phase_pressure(fase scelta)` (la stessa quantità di `MaxPressureAgent`,
   ma solo sulla fase effettivamente scelta, non sull'argmax di tutte le 8).
-  Corretto un bug di scala il giorno stesso (mancava un `*30` per essere
+  Corretto un bug di scala (mancava un `*30` per essere
   sulla stessa scala di `Passed - Incoming`), testato su
   `metastgat_pro_0.0_phasepressure_seed7_official` (alpha=0.0, 100 episodi):
   risultati giudicati insoddisfacenti, addestramento interrotto e modello
@@ -214,10 +214,10 @@ topologie (4x4/5x5/6x6, 100m/200m).
 
 ---
 
-## 7. Correzioni di formula (13/9/2026)
+## 7. Correzioni di formula
 
 Tre bug/imprecisioni corretti nella stessa revisione, che invalidano
-numericamente ogni risultato ottenuto prima di questa data con le feature
+numericamente ogni risultato ottenuto prima di questa correzione con le feature
 meta sopra (i modelli `_official`, avviati dopo, le incorporano già):
 
 - **`lane_pressure`** sottraeva una media *globale* (tutte le corsie in
@@ -248,7 +248,7 @@ q_target = r + gamma * Q(s', a'*; target_network)     # a'* = argmax se Double D
 errore   = q_pred - q_target
 ```
 
-`use_huber=True` (default, disattivato solo dai preset `paper`/`replay_stability`)
+`use_huber=True` (default, disattivato solo dai preset `paper`/`vanilla_buffer`)
 sceglie **Huber loss** (in PyTorch, `smooth_l1_loss`, `δ=1.0` di default — mai
 cambiato in questo codice) al posto della **MSE** che userebbe altrimenti:
 
@@ -328,7 +328,7 @@ invece che con un'aspettativa.
 
 ---
 
-## 10. Correzione del tempo di attesa (14/9/2026) — invalida i risultati precedenti
+## 10. Correzione del tempo di attesa — invalida i risultati precedenti
 
 **Il bug**: `vehicle_wait_times[veh]` si azzerava ogni volta che la velocità
 del veicolo era `≥ 0.1 m/s` nell'istante campionato (una volta a step, dopo
@@ -354,7 +354,7 @@ istantanea, e si azzera solo quando esce da quel set (attraversato, o mai
 stato vicino a un incrocio). Riverifica sullo stesso scenario dopo il fix:
 **zero** reset spuri. Nessun nuovo flag: era un bug di definizione, non un
 asse di ablation legittimo, quindi corretto direttamente per tutti i modelli
-(preset `pro`/`temporal`/`rl_core`/`replay_stability`), a partire dal
+(preset `pro`/`temporal`/`single_dqn`/`vanilla_buffer`), a partire dal
 prossimo modello allenato.
 
 **Perché non la semplificazione "solo il primo veicolo in coda"** (proposta
@@ -385,9 +385,9 @@ indipendenti da questo bug). **Non restano validi** i confronti di equità
 (`wait_max_ns/ew`) e qualunque conclusione sulla forza reale del termine
 anti-starvation per α > 0 — inclusi `metastgat_pro_0.2_official` e
 `metastgat_pro_0.1_official` (allenati col codice pre-fix). Eccezione:
-l'attuale `metastgat_pro_0.00_official` (rinominato il 15/9/2026 da
+l'attuale `metastgat_pro_0.00_official` (rinominato da
 `metastgat_pro_0.0_official` per coerenza con lo sweep {0.08, 0.04, 0.00};
-promosso il 14/9/2026 al posto del vecchio, era
+promosso al posto del vecchio, era
 `metastgat_pro_0.0_seed7_official`, TT medio aggregato migliore sulle 10
 config — 229.4s contro 233.2s) ha la sua **suite di test** girata
 DOPO il fix (i singoli `test.py` per config sono processi nuovi, importano
@@ -399,7 +399,7 @@ bug in nessuna delle due versioni.
 
 ---
 
-## 11. Ricalibrazione di alpha e del clip (15/9/2026)
+## 11. Ricalibrazione di alpha e del clip
 
 Conseguenza diretta della correzione in §10: con `MaxRedWait` tipicamente
 più grande, lo stesso α di prima sposterebbe la reward più verso l'equità di
@@ -423,7 +423,7 @@ contro il punto di parità throughput/equità (α tale che `α·MaxRedWait` =
 `|Passed-Incoming|` in scala tipica, risultato ≈0.065-0.077 in modo stabile
 su mediana/p90/p99): 0.07 coincide quasi esattamente con quel punto.
 
-**Sweep ufficiale fissato (Alessio, 15/9/2026)**: α ∈ {0.08, 0.04, 0.00} —
+**Sweep ufficiale fissato (Alessio)**: α ∈ {0.08, 0.04, 0.00} —
 valori tondi al posto degli equivalenti calcolati sopra, stessa logica (0.08
 resta il tetto vicino alla parità, non un valore da superare). **Sostituisce
 {0.2, 0.1, 0.0}. Da qui in avanti: se viene chiesto un nuovo modello Pro
@@ -433,7 +433,7 @@ allenare, non assunto un default.**
 **Clip**: worst case fisico con α=0.08 (il più alto del nuovo sweep):
 `-156 - 0.08×1800 - 50 = -350` → **-3.50** dopo `/100`.
 
-> **Aggiornamento 16/9/2026 (Alessio)**: clip abbassato da `[-3, 0]` a
+> **Aggiornamento (Alessio)**: clip abbassato da `[-3, 0]` a
 > `[-2, 0]`. A differenza del bound precedente (-3, scelto apposta per
 > restare appena sotto il worst case teorico di -3.50 e intervenire quindi
 > solo nei casi davvero estremi), **-2 è nettamente più stretto del worst

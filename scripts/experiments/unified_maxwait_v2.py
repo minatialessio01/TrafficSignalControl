@@ -39,7 +39,7 @@ def unified_maxwait_test(model):
     # seed x config): con modelli a copertura seed disomogenea (es.
     # Meta-GCN/Meta-SONAR, 1 solo seed su 5 delle 7 config di test) un pool
     # unico peserebbe le config a piu' seed sproporzionatamente di piu' --
-    # bug scoperto il 19/9/2026, vedi analisi_risultati.md.
+    # bug scoperto, vedi analisi_risultati.md.
     per_config_means = []
     for cfg in TEST_CFGS_UNAFFECTED:
         vals = []

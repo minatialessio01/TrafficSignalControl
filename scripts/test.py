@@ -2,8 +2,7 @@
 Script di test e valutazione per MetaSTGAT / STGAT / FixedTime / MaxPressure.
 
 Carica un modello addestrato e lo valuta per N episodi, salvando (struttura
-a sottocartelle in <output-dir>, riordino del 12/9/2026, vedi
-results/REORGANIZATION.md):
+a sottocartelle in <output-dir>):
   - Un CSV per episodio in test_csv/: episode, travel_time,
     travel_time_completed_only, throughput, total_vehicles, phase_pct_0..7
   - Un JSON di riepilogo in test_summaries/: avg_travel_time,
@@ -227,7 +226,7 @@ def _find_checkpoint(output_dir):
 
     I primi tre sono "puntatori" e restano sempre alla radice di output_dir;
     i checkpoint periodici invece vivono in output_dir/checkpoints/ (riordino
-    del 12/9/2026) — cercati anche alla radice per compatibilità con cartelle
+    dei risultati) — cercati anche alla radice per compatibilità con cartelle
     più vecchie non ancora spostate in quella struttura.
     """
     if not output_dir or not os.path.isdir(output_dir):
@@ -262,8 +261,7 @@ def evaluate(args):
     model_id = args.model_id or args.model.lower()
     output_dir = args.output_dir or f"results/{model_id}"
     os.makedirs(output_dir, exist_ok=True)
-    # Sottocartelle per famiglia di file (riordino del 12/9/2026, vedi
-    # results/REORGANIZATION.md): create qui una volta per tutte.
+    # Sottocartelle per famiglia di file, create qui una volta per tutte.
     test_csv_dir = os.path.join(output_dir, "test_csv")
     test_summaries_dir = os.path.join(output_dir, "test_summaries")
     raw_distributions_dir = os.path.join(output_dir, "raw_distributions")
@@ -382,7 +380,7 @@ def evaluate(args):
     episode_results = []
     # Distribuzioni grezze per veicolo (non ridotte a statistiche). Accumulate
     # su tutti gli episodi di valutazione (di solito n_eval=1, quindi in
-    # pratica un solo episodio). Nota (13/9/2026): nessuno script le legge
+    # pratica un solo episodio). Nota: nessuno script le legge
     # più dopo la rimozione di compare_distributions.py -- salvate comunque
     # in raw_distributions_<config>.json per un futuro uso diagnostico.
     raw_travel_times = []
@@ -519,7 +517,7 @@ def evaluate(args):
 
     # Coda del travel time: ricalcolata sul pool di tutti i travel time grezzi
     # di tutti gli episodi di valutazione, non come media delle statistiche
-    # per-episodio. Bug corretto il 13/9/2026: con n_eval=1 (il default e finora
+    # per-episodio. Bug corretto: con n_eval=1 (il default e finora
     # l'unico uso reale di questo script, la simulazione e' deterministica --
     # vedi help di --n-eval) le due formulazioni coincidono esattamente, ma per
     # n_eval>1 la media di percentili per-episodio non e' il percentile del
@@ -553,7 +551,7 @@ def evaluate(args):
     print(f"  Throughput medio:   {avg_tp:.1f} / {total_vehicles_spawned} veicoli")
     print(f"  TT coda:            max={avg_tt_max:.1f}s  p90={avg_tt_p90:.1f}s  p95={avg_tt_p95:.1f}s  "
           f"p99={avg_tt_p99:.1f}s  std={avg_tt_std:.1f}s")
-    print(f"  Equita' direzionale: N/S - media={avg_wait_avg_ns:.1f}s max={avg_wait_max_ns:.1f}s "
+    print(f"  Attesa per direzione: N/S - media={avg_wait_avg_ns:.1f}s max={avg_wait_max_ns:.1f}s "
           f"(risolta={avg_wait_max_ns_resolved:.1f}s)  |  "
           f"W/E - media={avg_wait_avg_ew:.1f}s max={avg_wait_max_ew:.1f}s "
           f"(risolta={avg_wait_max_ew_resolved:.1f}s)  |  peggiore={avg_wait_worst:.1f}s")
@@ -616,9 +614,7 @@ def evaluate(args):
 def _update_phase_pct_avg(model_id, output_dir, test_csv_dir):
     """Ricalcola e sovrascrive un UNICO plot delle percentuali di fase,
     mediato su tutte le config di cui esiste gia' un CSV in test_csv_dir
-    (non un plot per singola config -- riordino del 12/9/2026, vedi
-    results/REORGANIZATION.md e results/plots/ per la convenzione analoga
-    usata nel riordino dei risultati preesistenti).
+    (non un plot per singola config).
 
     Chiamata ad ogni test: se questa chiamata copre solo la config X ma
     test_csv_dir contiene gia' i CSV di altre config testate in precedenza

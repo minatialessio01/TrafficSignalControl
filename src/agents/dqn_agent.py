@@ -24,9 +24,8 @@ Parametri non specificati (scelti da letteratura standard DQN):
 
 import os
 import copy
-import json
 import random
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 import numpy as np
 import torch
@@ -37,11 +36,10 @@ from .replay_buffer import ReplayBuffer
 from ..models.metastgat import MetaSTGAT
 from ..models.metastgnn import MetaSTGNN
 from ..models.metastsonar import MetaSTSONAR
-from ..models.stgat import STGAT
 
 # Modelli che usano il meccanismo di meta-learning (SMK/TMK -> spatial_meta/
-# temporal_meta in input al forward, vedi is_meta sotto). Bug corretto il
-# 13/9/2026 (verifica che DQNAgent non assuma da nessuna parte che il modello
+# temporal_meta in input al forward, vedi is_meta sotto). Bug corretto
+# (verifica che DQNAgent non assuma da nessuna parte che il modello
 # sia MetaSTGAT/STGAT per nome/tipo): l'isinstance() controllava solo MetaSTGAT, quindi
 # MetaSTGNN/MetaSTSONAR (che richiedono spatial_meta/temporal_meta esattamente
 # come MetaSTGAT) non le avrebbero mai ricevute.
@@ -52,7 +50,7 @@ _META_MODEL_CLASSES = (MetaSTGAT, MetaSTGNN, MetaSTSONAR)
 # di questa modifica hanno le
 # chiavi "meta_gat_cst.<resto>"/"meta_gat_cs.<resto>", quelli salvati dopo
 # hanno "meta_gat_cst.0.<resto>"/"meta_gat_cs.0.<resto>" (l'indice del
-# ModuleList). Bug corretto il 13/9/2026: senza questa migrazione, ogni
+# ModuleList). Bug corretto: senza questa migrazione, ogni
 # checkpoint allenato prima della modifica (inclusi tutti i modelli Pro/
 # ablation di questa tesi) smetteva di essere caricabile.
 _LEGACY_MODULELIST_PREFIXES = ("meta_gat_cst.", "meta_gat_cs.")
@@ -169,7 +167,7 @@ class DQNAgent:
 
         # Replay buffer
         # use_per=False deve rendere il campionamento uniforme (non solo azzerare
-        # gli IS weight): bug corretto il 13/9/2026, vedi ReplayBuffer.__init__.
+        # gli IS weight): bug corretto, vedi ReplayBuffer.__init__.
         self.replay_buffer = ReplayBuffer(buffer_size, use_per=use_per)
 
         # Stato nascosto LSTM per ogni intersezione (durante l'episode)
@@ -517,9 +515,8 @@ class DQNAgent:
 
         Il checkpoint contiene tutto il necessario per riprendere il training
         dall'episodio `episode`, incluso il replay buffer: senza di esso un
-        `--resume` ripartirebbe con un buffer vuoto (bug corretto il 2026-09-11,
-        vedi analisi_bug.md #1), rendendo inefficaci sia la diversita' del
-        campionamento PER sia il gate min_buffer_size.
+        `--resume` ripartirebbe con un buffer vuoto, rendendo inefficaci sia la
+        diversita' del campionamento PER sia il gate min_buffer_size.
 
         Args:
             path:        percorso del file .pt
@@ -543,7 +540,7 @@ class DQNAgent:
             "best_travel_time": self.best_travel_time,
             "travel_time": travel_time,
 
-            # Replay buffer (necessario per un resume corretto, vedi analisi_bug.md #1)
+            # Replay buffer (necessario per un resume corretto)
             "replay_buffer_state": self.replay_buffer.state_dict(),
 
             # Tipo di modello
@@ -569,6 +566,17 @@ class DQNAgent:
         if not os.path.exists(path):
             raise FileNotFoundError(f"Checkpoint non trovato: '{path}'")
 
+        # File con i soli pesi (prodotti da scripts/export_weights.py, quelli
+        # distribuiti nella Release): bastano per valutare, non per riprendere
+        # un training. Caricati con weights_only=True, nessun oggetto pickle.
+        if path.endswith(".weights.pt"):
+            weights = torch.load(path, map_location=self.device, weights_only=True)
+            state = _migrate_legacy_gat_state_dict(weights["model_state_dict"])
+            self.model.load_state_dict(state)
+            self.target_model.load_state_dict(state)
+            print(f"  [CKPT] Pesi caricati da '{path}'")
+            return 0
+
         # weights_only=False: dal checkpoint carichiamo anche il replay buffer
         # (oggetti Transition, non solo tensori) — sicuro perche' i nostri stessi
         # checkpoint, mai file di terzi non fidati.
@@ -579,7 +587,7 @@ class DQNAgent:
         self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
 
         self.total_steps = checkpoint.get("total_steps", 0)
-        # Bug corretto il 13/9/2026: total_episodes non veniva ne' salvato ne'
+        # Bug corretto: total_episodes non veniva ne' salvato ne'
         # ripristinato, per cui dopo un --resume restava a 0 (si incrementa solo
         # in update(), chiamato una volta per episodio) e get_training_state()
         # sotto-riportava il vero numero di episodi allenati -- solo un
@@ -589,8 +597,8 @@ class DQNAgent:
         self.epsilon = checkpoint.get("epsilon", self.epsilon)
         self.best_travel_time = checkpoint.get("best_travel_time", float("inf"))
 
-        # Ripristina il replay buffer se presente (checkpoint pre-fix: bug #1 in
-        # analisi_bug.md, non l'avevano mai salvato — restano compatibili, il
+        # Ripristina il replay buffer se presente (i checkpoint piu' vecchi
+        # non lo salvavano: restano compatibili, il
         # buffer parte semplicemente vuoto come accadeva prima della correzione).
         buffer_state = checkpoint.get("replay_buffer_state")
         if buffer_state is not None:
@@ -610,7 +618,7 @@ class DQNAgent:
     def save_best(self, path: str, episode: int, travel_time: float):
         """Salva il modello migliore se travel_time è migliorato.
 
-        FIX 15/9/2026: il chiamante (scripts/train.py) passa ora la media
+        Nota: il chiamante (scripts/train.py) passa ora la media
         mobile degli ultimi 10 episodi (RunningMetrics.last_n_avg_travel_time,
         la stessa convenzione del paper originale: "the average value of the
         last ten tests"), non piu' il TT grezzo del singolo episodio. Un solo

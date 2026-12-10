@@ -2,7 +2,7 @@
 
 > Fonde e sostituisce, come riferimento principale, l'analisi riga-per-riga
 > codice-vs-paper con gli estratti di codice (in origine un documento a parte, `metastgat_diff_analysis.md`,
-> rimosso l'1/10/2026 una volta assorbito qui) e il
+> rimosso una volta assorbito qui) e il
 > razionale di raggruppamento per l'ablation study (§3 sotto, in origine in un documento di
 > brainstorm separato — le 4 proposte alternative, non più conservate a parte, sono riassunte lì).
 > Per capire **quali modelli sono stati effettivamente testati e in cosa differiscono l'uno
@@ -22,15 +22,16 @@
 >    per isolarne il contributo (raggruppamento per "sottosistemi funzionali", una di 4 alternative
 >    valutate — vedi §3 per il confronto con le altre 3 e perché questa è l'unica implementata).
 >
-> Ogni modello ha una cartella `results/<model_id>/` con le proprie metriche (vedi
-> `results/REORGANIZATION.md` per la struttura interna) e compare in almeno uno dei grafici
-> generati da `scripts/compare_models.py` (`results/plots/compare_*/`).
+> Ogni modello ha una cartella `results/<model_id>/` con le proprie metriche
+> (checkpoint in `checkpoints/`, CSV di test in `test_csv/`, riepiloghi JSON in
+> `test_summaries/`) e compare in almeno uno dei grafici generati da
+> `scripts/compare_models.py` (`results/plots/compare_*/`).
 
 ---
 
 ## 0. Il piazzale: tutti i modelli testati
 
-> ⚠️ **Tempo di attesa corretto il 14/9/2026** (dettaglio in
+> ⚠️ **Tempo di attesa corretto** (dettaglio in
 > `descrizione_stato_meta_reward.md` §10): `vehicle_wait_times` si azzerava
 > per errore anche quando un veicolo si spostava in coda senza attraversare
 > l'incrocio, sottostimando sia il termine anti-starvation della reward
@@ -40,10 +41,10 @@
 > medio di questo documento, inclusi i modelli `_official` (§4), restano
 > validi. Non restano valide le metriche di equità e la reale intensità
 > applicata del termine anti-starvation per α > 0, per **ogni** modello
-> allenato/testato prima di questa data — inclusi tutti gli `_official` e
+> allenato/testato prima di questa correzione — inclusi tutti gli `_official` e
 > `metastgat_pro_0.0_seed7_official`.
 
-> ⚠️ **Self-loop nel Meta-GAT, decisione del 12/9/2026 (dettaglio in §4)**:
+> ⚠️ **Self-loop nel Meta-GAT, decisione definitiva (dettaglio in §4)**:
 > `src/models/metastgat.py` aggiunge ora sempre self-loop a `edge_index`, per
 > ogni preset — non più un esperimento a parte ma l'architettura standard.
 > Le prime 9 righe di questa tabella (tutto tranne le baseline classiche e i
@@ -59,8 +60,8 @@
 | `metastgat_paper` | paper | Tutte le M1-M10 disattivate: riproduzione fedele di Wang et al. 2022 con lo stesso codice del modello Pro. **Da ri-allenare** |
 | `ablation_environment` | ablation | Disattiva M1-M4 (reward custom, cutoff visivo, `wait_vec`, maschera anti-starvation): torna all'MDP del paper, RL core avanzato. **Da ri-allenare** |
 | `ablation_temporal` | ablation | Disattiva M5 (BPTT $L=4$ + burn-in): Meta-LSTM allenata single-step. **Da ri-allenare** |
-| `ablation_rl_core` | ablation | Disattiva M6 (Double DQN): torna a DQN standard. **Da ri-allenare** |
-| `ablation_replay_stability` | ablation | Disattiva M7-M10 (PER/IS, Huber, soft-update, grad clip, warm-up, esplorazione ciclica, Tanh meta). **Da ri-allenare** |
+| `ablation_single_dqn` | ablation | Disattiva M6 (Double DQN): torna a DQN standard. **Da ri-allenare** |
+| `ablation_vanilla_buffer` | ablation | Disattiva M7-M10 (PER/IS, Huber, soft-update, grad clip, warm-up, esplorazione ciclica, Tanh meta). **Da ri-allenare** |
 | `fixedtime` | baseline classica | Nessun apprendimento: fasi a durata fissa cicliche, non richiede checkpoint — non toccato dalla modifica |
 | `maxpressure` | baseline classica | Euristico max-pressure (Varaiya, 2013), non richiede checkpoint — non toccato dalla modifica |
 | `metastgat_pro_0.2_self_loop` | esperimento fondativo | Come `metastgat_pro_0.2` con self-loop — l'esperimento che ha stabilito il nuovo standard (vedi §4) |
@@ -87,7 +88,7 @@ non anche eventuali differenze di implementazione accidentali.
 
 | ID | Modifica | Paper originale (Wang et al., 2022) | Codice di questo progetto | Perché |
 |:--:|:---------|:-------------------------------------|:---------------------------|:-------|
-| **M1** | Reward multi-obiettivo pesata | Pura pressione: $r_i=-P_i$ | `Passed − Incoming − α·MaxRedWait − Penalty`, normalizzata /100, clip $[-10,0]$ (14/9/2026, era $[-20,5]$) | Incentiva il deflusso reale, penalizza sia lo stallo di corsie secondarie sia il verde concesso a vuoto |
+| **M1** | Reward multi-obiettivo pesata | Pura pressione: $r_i=-P_i$ | `Passed − Incoming − α·MaxRedWait − Penalty`, normalizzata /100, clip $[-10,0]$ (in origine $[-20,5]$) | Incentiva il deflusso reale, penalizza sia lo stallo di corsie secondarie sia il verde concesso a vuoto |
 | **M2** | Campo visivo limitato | Visibilità teorica sull'intera strada | Solo veicoli entro `VISION_CUTOFF_M` (~144m) dal semaforo | Simula la portata reale di sensori/telecamere |
 | **M3** | Stato a 3 componenti | Dim 20: `[n_vec(12) \|\| p_vec(8)]` | Dim 32: `[n_vec(12) \|\| wait_vec(12) \|\| p_vec(8)]` | Aggiunge l'urgenza temporale (attesa massima per corsia), non solo la presenza |
 | **M4** | Maschera anti-starvation | Nessun vincolo sulle azioni consecutive | Una fase è invalida se scelta ≥2 volte di fila | Impedisce il collasso su "verde fisso permanente" |
@@ -125,8 +126,8 @@ custom (M1):
 
 $$r_i = \operatorname{clip}\!\left(\frac{\text{Passed}_i - \text{Incoming}_i - \alpha \cdot \text{MaxRedWait}_i - \text{Penalty}_i}{100},\ -3,\ 0\right)$$
 
-(clip corretto tre volte: 14/9/2026 $[-20,5] \to [-10,0]$; 15/9/2026 $[-10,0] \to [-4,0]$ dopo il
-fix del tempo di attesa e il ricalcolo di $\alpha$ sotto; stesso giorno $[-4,0] \to [-3,0]$ una
+(clip corretto in tre passi successivi: $[-20,5] \to [-10,0]$; $[-10,0] \to [-4,0]$ dopo il
+fix del tempo di attesa e il ricalcolo di $\alpha$ sotto; $[-4,0] \to [-3,0]$ una
 volta fissato lo sweep a valori tondi — vedi `descrizione_stato_meta_reward.md` §10/§11 per il
 calcolo del range realmente raggiungibile con queste config)
 
@@ -136,7 +137,7 @@ rischio di starvation di corsie secondarie che l'M1 originale voleva risolvere);
 penalizza più severamente le attese lunghe, a costo di un possibile compromesso sul throughput
 puro.
 
-> ⚠️ **Sweep su alpha ricalibrato il 15/9/2026, valori fissati da Alessio** (dettaglio in
+> ⚠️ **Sweep su alpha ricalibrato, valori fissati da Alessio** (dettaglio in
 > `descrizione_stato_meta_reward.md` §10/§11): la correzione del tempo di attesa ha reso
 > `MaxRedWait` tipicamente 2-3x più grande (misurato guidando i checkpoint `_official` veri
 > attraverso l'ambiente, non solo sul worst case teorico) — con lo stesso $\alpha$ di prima,
@@ -190,17 +191,17 @@ copertura 100% delle 10 modifiche in tutti e 4):
 Il raggruppamento scelto (sottosistemi funzionali) copre il 100% delle modifiche con lo stesso
 numero di modelli (6) della maggior parte delle alternative, mappa direttamente sui capitoli
 naturali della tesi (Ambiente/MDP, Ricorrenza Temporale, Algoritmo RL, Stabilità & Memoria) — il
-compromesso esplicito è che i gruppi `environment` e `replay_stability` aggregano più componenti
+compromesso esplicito è che i gruppi `environment` e `vanilla_buffer` aggregano più componenti
 strettamente cooperanti, quindi un degrado misurato lì è cumulativo, non attribuibile a una singola
-causa (vedi "Lettura dei risultati" sotto per `replay_stability`).
+causa (vedi "Lettura dei risultati" sotto per `vanilla_buffer`).
 
 | Preset | `reward_mode` | Flag `--no-*` attivati (disattiva quella modifica) | Cosa isola | TT medio train1 / 6x6 peak (s) |
 |---|---|---|---|---:|
 | `pro` (= `metastgat_pro_0.5`) | custom | nessuno | Benchmark di riferimento | 215.2 / 326.8 |
 | `environment` | paper | `vision-cutoff`, `wait-vec`, `action-mask` | Quanto incide l'ingegnerizzazione dell'MDP (M1-M4, tranne M1 che qui resta su `paper`\*) | 197.0 / 311.3 |
 | `temporal` | custom | `bptt` | Quanto incide BPTT+burn-in sulla Meta-LSTM (M5) | 229.8 / 390.6 |
-| `rl_core` | custom | `double-dqn` | Quanto incide Double DQN sulla sovrastima dei Q-value (M6) | 214.7 / 335.7 |
-| `replay_stability` | custom | `per`, `huber`, `soft-update`, `grad-clip`, `warmup`, `cyclic-exploration`, `tanh-meta` | Quanto incidono PER/IS, ottimizzazione robusta, warm-up ed esplorazione ciclica (M7-M10) | 295.3 / 432.6 |
+| `single_dqn` | custom | `double-dqn` | Quanto incide Double DQN sulla sovrastima dei Q-value (M6) | 214.7 / 335.7 |
+| `vanilla_buffer` | custom | `per`, `huber`, `soft-update`, `grad-clip`, `warmup`, `cyclic-exploration`, `tanh-meta` | Quanto incidono PER/IS, ottimizzazione robusta, warm-up ed esplorazione ciclica (M7-M10) | 295.3 / 432.6 |
 | `paper` (= `metastgat_paper`) | paper | tutti | Riproduzione fedele Wang et al. 2022 (M1-M10 tutte disattivate) | 334.9 / 538.2 |
 
 \* Nota su `environment`: usa `reward_mode=paper` (quindi disattiva anche M1, la reward pesata,
@@ -213,7 +214,7 @@ di ogni flag atomico.
 `ablation_temporal` vs Pro peggiora sia in training (+7.1% TT medio) sia, in misura maggiore, in
 generalizzazione (+18.6%) — indizio che BPTT+burn-in non è solo un dettaglio di ottimizzazione ma
 contribuisce alla capacità di generalizzare, non solo a convergere più in fretta sulle config viste
-in training. `replay_stability` è il preset col degrado più marcato in assoluto (295.3s contro i
+in training. `vanilla_buffer` è il preset col degrado più marcato in assoluto (295.3s contro i
 215.2s del Pro, +37%): il gruppo che disattiva è il più numeroso (7 flag), quindi l'effetto
 osservato è cumulativo, non attribuibile a una singola causa — coerente con il compromesso
 dichiarato sopra per questo raggruppamento.
@@ -227,14 +228,14 @@ Due famiglie di modelli non rientrano nei tre assi sopra, perché nascono da dom
 **Self-loop nel Meta-GAT — ora parte permanente dell'architettura** (esperimenti:
 `metastgat_pro_0.2_self_loop`, `metastgat_pro_0.0_self_loop`, `ablation_environment_self_loop`):
 il GAT di questo progetto (`MetaGATLayer`) non aggiungeva mai self-loop all'`edge_index`, una
-deviazione dalla formulazione GAT standard individuata durante l'audit di codice del 12/9/2026
+deviazione dalla formulazione GAT standard individuata durante un audit di codice
 (vedi `descrizione_gcn_sonar.md` §0) — troppo invasiva da correggere silenziosamente sul modello
 Pro già validato (richiede ri-allenare tutto), quindi prima trasformata in un esperimento
 controllato: stesso `metastgat_pro_0.2`/`_0.0`, con self-loop aggiunti solo per la durata di
 quell'addestramento specifico (patch temporanea, tramite `add_self_loops()` in
 `src/models/meta_gcn.py`, la stessa già riusata da `MetaSTGNN`).
 
-> **Correzione (12/9/2026)**: la prima valutazione di `metastgat_pro_0.2_self_loop` aveva
+> **Correzione**: la prima valutazione di `metastgat_pro_0.2_self_loop` aveva
 > riportato una "regressione catastrofica in generalizzazione" (attesa quasi al tetto dei 1800s
 > su 6+ config di test). Era un artefatto di misura, non un risultato reale: lo script di test
 > lancia un processo Python **separato per ognuna delle 10 config**, e il codice con i self-loop
@@ -257,7 +258,7 @@ di generalizzazione — il segno di un effetto reale del meccanismo di attenzion
 permettono a un nodo di pesare anche il proprio stato invece di dipendere solo dai vicini), non di
 un adattamento alla topologia 4×4 vista in training.
 
-**Decisione (12/9/2026): applicata in via permanente.** `src/models/metastgat.py` aggiunge ora
+**Decisione: applicata in via permanente.** `src/models/metastgat.py` aggiunge ora
 sempre i self-loop, per ogni preset di ablation, senza flag per disattivarli — non è più un
 esperimento a parte ma il comportamento standard di `MetaSTGAT`. Conseguenza diretta: **ogni
 modello della tabella in §0 allenato prima di questa modifica non è più ad armi pari** con uno
@@ -281,7 +282,7 @@ della stesura di questo file — dettaglio in `descrizione_gcn_sonar.md`.
 
 ### 4bis. Feature del meta-learner riviste (`metastgat_pro_0.2_meta_v2`)
 
-> ⚠️ **Numeri superati (13/9/2026)**: questo confronto usa una versione di
+> ⚠️ **Numeri superati**: questo confronto usa una versione di
 > `lane_pressure` con un bug corretto successivamente (media globale invece
 > che locale sulle corsie in uscita raggiungibili — vedi
 > `descrizione_stato_meta_reward.md` §7). I modelli `_official` (§0) usano la
@@ -326,4 +327,4 @@ che vale la pena verificare con un secondo run prima di generalizzare.
 - Flag `--ablation`/`--no-*` e come li applica `train.py`: [`descrizione_scripts.md`](descrizione_scripts.md)
 - Definizione precisa di ogni metrica citata qui (TT medio, TT massimo, equità direzionale): [`descrizione_metriche.md`](descrizione_metriche.md)
 - Configurazioni di training/test/validazione (arterie, seed, densità): [`descrizione_configurazioni.md`](descrizione_configurazioni.md)
-- Struttura di `results/<model_id>/` e convenzione dei grafici di confronto: [`results/REORGANIZATION.md`](results/REORGANIZATION.md)
+- Convenzione dei grafici di confronto generati da `compare_models.py`: [`descrizione_scripts.md`](descrizione_scripts.md)

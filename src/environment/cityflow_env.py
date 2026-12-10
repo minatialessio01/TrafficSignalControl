@@ -78,7 +78,7 @@ ALL_RED_PHASE = N_PHASES
 VEHICLE_SPEED_MS = 11.1                                    # ~40 km/h
 VISION_CUTOFF_M = (GREEN_TIME + YELLOW_TIME) * VEHICLE_SPEED_MS  # 13 * 11.1 = 144.3 m
 
-# ─── Scala morbida per wait_vec (esperimento 16/9/2026) ────────────────────
+# ─── Scala morbida per wait_vec ─────────────────────────────────────────────
 # Il clip duro originale (max_wt/100, poi clip a [0,1] -- vedi _get_observations)
 # rende IDENTICO, nello stato, un veicolo fermo da 105s e uno fermo da 1800s
 # (l'intero episodio): superata la soglia, l'informazione su QUANTO l'attesa
@@ -89,7 +89,7 @@ VISION_CUTOFF_M = (GREEN_TIME + YELLOW_TIME) * VEHICLE_SPEED_MS  # 13 * 11.1 = 1
 # esattamente, preservando gradazione ben oltre i 100s.
 # TAU scelto sui dati osservati in questo lavoro, non a tavolino: l'attesa
 # massima direzionale aggregata sulle 10 config (compare_ablation_study,
-# compare_architectures, compare_150ep, 15-16/9/2026) varia tipicamente tra
+# compare_architectures, compare_150ep) varia tipicamente tra
 # ~700s (modelli migliori) e ~1400s (i peggiori, MaxPressure incluso), con
 # singole configurazioni fino a 1800s (censura di fine episodio). TAU=300
 # tiene la parte "in aggravamento ma non ancora patologica" (100-600s) ben
@@ -157,11 +157,11 @@ class CityFlowEnv:
             use_wait_vec: se True include wait_vec nello stato (dim=32); se False stato a 20 dim
             use_action_mask: se True abilita la maschera anti-starvation
             use_phase_pressure_meta: se True (default) il SMK include la feature
-                phase_pressure (N_PHASES dim, esperimento meta_v3, 13/9/2026, vedi
-                descrizioni/descrizione_stato_meta_reward.md) -- SMK 18->26, TMK invariato a 25 (deciso il
-                13/9/2026: phase_pressure va solo nel SMK, non nel TMK -- e' un
+                phase_pressure (N_PHASES dim, esperimento meta_v3, vedi
+                descrizioni/descrizione_stato_meta_reward.md) -- SMK 18->26, TMK invariato a 25
+                (phase_pressure va solo nel SMK, non nel TMK -- e' un
                 dato spaziale per fase, non una dinamica temporale). Se False,
-                il SMK resta alla revisione meta_v2 del 12/9/2026 -- dim 18.
+                il SMK resta alla revisione meta_v2 -- dim 18.
                 Serve SOLO per poter riprendere (--resume) i checkpoint allenati
                 con meta_v2 prima che phase_pressure diventasse la feature di
                 default: la dimensione dei pesi di smk_learner.fc1 dipende da
@@ -173,7 +173,7 @@ class CityFlowEnv:
                 dal reward_mode="paper"), ma qui SOLO per il primo termine: il resto della
                 formula custom (penalita' anti-starvation pesata da alpha,
                 wasted_green_penalty, normalizzazione /100, clip [-2,0]) resta
-                invariato. Esperimento 13/9/2026 (vedi descrizioni/descrizione_stato_meta_reward.md): vedere se
+                invariato (vedi descrizioni/descrizione_stato_meta_reward.md). Verifica se
                 allenare direttamente sulla pressione, invece che sul throughput,
                 aiuta il modello ad avvicinarsi al comportamento di MaxPressure.
                 Ignorato se reward_mode="paper" (che ha gia' -P_i come unico termine).
@@ -183,15 +183,15 @@ class CityFlowEnv:
                 `_compute_phase_pressure_vector`) usata dal SMK con
                 use_phase_pressure_meta -- dim 32->40 (con wait_vec) o 20->28
                 (senza). Rispetta `use_vision_cutoff` come tutto il resto dello
-                stato (vedi descrizioni/descrizione_stato_meta_reward.md §1). Esperimento 13/9/2026: la stessa
-                informazione, spostata dal meta-learner allo stato diretto, per
+                stato (vedi descrizioni/descrizione_stato_meta_reward.md §1). Sposta la stessa
+                informazione dal meta-learner allo stato diretto, per
                 vedere se aiuta di piu' quando la Q-network la vede direttamente
                 invece che tramite pesi generati dal meta-learner.
             use_soft_wait_scale: se True, wait_vec usa tanh(wt/WAIT_SCALE_TAU_S)
                 invece del clip duro (wt/100, poi clip a [0,1]): non satura mai
                 esattamente, preserva gradazione tra attese "gravi" (200-300s) e
                 "patologiche" (900-1800s) che il clip a 100s rende identiche.
-                Esperimento 16/9/2026, vedi commento su WAIT_SCALE_TAU_S.
+                Vedi commento su WAIT_SCALE_TAU_S.
             use_lane_starvation_mask: se True, aggiunge alla maschera anti-starvation
                 esistente (ripetizione della stessa fase) un secondo vincolo per
                 singola corsia: se una corsia in ingresso non riceve il verde da
@@ -201,7 +201,7 @@ class CityFlowEnv:
                 (che vieta solo la ripetizione della fase corrente), questa
                 garantisce un limite massimo all'attesa di ogni singola corsia,
                 indipendentemente da quali fasi diverse siano state scelte nel
-                frattempo. Esperimento 19/9/2026.
+                frattempo.
         """
         if not CITYFLOW_AVAILABLE:
             raise RuntimeError(
@@ -270,8 +270,8 @@ class CityFlowEnv:
         # roadnet (indipendentemente da quale fase le abiliti) -- usata da
         # _compute_lane_pressure_vector per una media LOCALE (solo le uscite
         # che quella specifica corsia puo' davvero raggiungere), non globale
-        # su tutte le uscite dell'incrocio. Corretto il 13/9/2026 (vedi
-        # descrizioni/descrizione_stato_meta_reward.md), su segnalazione: la versione precedente usava
+        # su tutte le uscite dell'incrocio. Corretto (vedi
+        # descrizioni/descrizione_stato_meta_reward.md): la versione precedente usava
         # la stessa media (su TUTTE le corsie in uscita dell'incrocio) per
         # ogni corsia in ingresso, indipendentemente da quali uscite fossero
         # davvero raggiungibili da quella corsia.
@@ -484,7 +484,7 @@ class CityFlowEnv:
         Usata da `_compute_lane_pressure_vector` per calcolare una media LOCALE
         delle corsie in uscita raggiungibili da ciascuna corsia in ingresso,
         invece di una media GLOBALE su tutte le corsie in uscita
-        dell'incrocio — corretto il 13/9/2026 (vedi descrizioni/descrizione_stato_meta_reward.md): la
+        dell'incrocio — corretto (vedi descrizioni/descrizione_stato_meta_reward.md): la
         versione precedente usava la stessa media (su tutte le uscite
         dell'incrocio) per ogni corsia in ingresso, anche quando quella
         corsia in realtà porta solo verso un sottoinsieme specifico delle
@@ -566,8 +566,8 @@ class CityFlowEnv:
         # da uno ancora IN CORSO quando l'episodio e' terminato (timestamp == fine
         # episodio: il veicolo era ancora fermo li', l'attesa vera potrebbe essere
         # anche piu' lunga — non lo sappiamo, la simulazione si e' solo fermata).
-        # Vedi analisi del 13/9/2026: il record piu' alto osservato su
-        # config_4x4_100m_6k_peak/MaxPressure (1125s) era di questo secondo tipo.
+        # Record piu' alto osservato su
+        # config_4x4_100m_6k_peak/MaxPressure (1125s): era di questo secondo tipo.
         self._wait_ns_record = {}
         self._wait_ew_record = {}
 
@@ -580,7 +580,7 @@ class CityFlowEnv:
         # max_wait_ns/ew: su una corsia piu' lunga di VISION_CUTOFF_M, uno
         # stallo che si forma in quella zona cieca resta invisibile alla
         # metrica finche' non si propaga fino al raggio di visibilita'.
-        # Verificato il 19/9/2026: su corsie da ~167m (config "100m") la
+        # Verificato: su corsie da ~167m (config "100m") la
         # zona cieca e' di soli ~23m e non cambia mai il massimo osservato;
         # su corsie da ~260m (config "200m") la zona cieca e' di ~116m e puo'
         # nascondere code molto piu' lunghe (es. Fixed-Time su
@@ -686,7 +686,7 @@ class CityFlowEnv:
         # come veicolo "in ingresso" a un'intersezione (nel raggio di
         # visibilita' se use_vision_cutoff, sull'intera corsia altrimenti --
         # stessa definizione di incoming_t1 sopra), non piu' legato alla
-        # velocita' istantanea. Corretto il 14/9/2026 (vedi
+        # velocita' istantanea. Corretto (vedi
         # descrizioni/descrizione_stato_meta_reward.md §10): il vecchio criterio
         # (velocita' < 0.1 m/s in un singolo istante, campionato una volta a
         # step dopo il tutto-rosso) si azzerava appena il veicolo si spostava
@@ -758,8 +758,8 @@ class CityFlowEnv:
         # 2.2 Teleported vehicles bug: limit tt a un valore fisicamente possibile.
         # maxStep in config.json e' gia' in secondi (stessa unita' usata da _is_done(),
         # che lo confronta direttamente con current_step*STEP_TIME) — nessun veicolo
-        # puo' avere un travel time piu' lungo dell'intero episodio. Bug corretto il
-        # 13/9/2026: la versione precedente moltiplicava di nuovo per STEP_TIME
+        # puo' avere un travel time piu' lungo dell'intero episodio. Bug corretto:
+        # la versione precedente moltiplicava di nuovo per STEP_TIME
         # (es. 1800*15=27000 invece di 1800), rendendo il filtro 15x troppo permissivo
         # e di fatto inutile — verificato pero' che finora non ha mai lasciato passare
         # nulla sopra il vero limite (nessun tt_max osservato supera maxStep in nessuno
@@ -828,7 +828,7 @@ class CityFlowEnv:
         Modalità paper (use_wait_vec=False, use_vision_cutoff=False):
           s_i^t = [n_vec (12), p_vec (8)] — dim 20 (solo conteggio + fase)
 
-        Se use_phase_pressure_state=True (esperimento 13/9/2026, vedi
+        Se use_phase_pressure_state=True (esperimento, vedi
         descrizioni/descrizione_stato_meta_reward.md §1): si aggiunge in coda phase_pressure (8 dim,
         una per fase candidata, stessa formula di MaxPressureAgent ma
         rispettando use_vision_cutoff) — dim 32->40 o 20->28.
@@ -878,7 +878,7 @@ class CityFlowEnv:
 
             # Normalizza il numero di veicoli. 30 e' una capacita' di corsia
             # plausibile ma non derivata a partire da lunghezza corsia reale /
-            # (lunghezza veicolo + minGap) — vedi analisi_bug.md #8: con una
+            # (lunghezza veicolo + minGap): con una
             # corsia da 127m, lunghezza veicolo 5m e minGap 2.5m la capacita'
             # fisica e' ~127/7.5=~17, quindi 30 e' un limite conservativo che
             # in pratica non taglia mai nulla (nessuna evidenza che sia sbagliato,
@@ -955,7 +955,7 @@ class CityFlowEnv:
 
         Nota sul clip -- tre correzioni in sequenza:
 
-        (1) 14/9/2026, [-20,5] -> [-10,0]: "Passed <= Incoming" sempre (Passed e'
+        (1) [-20,5] -> [-10,0]: "Passed <= Incoming" sempre (Passed e'
         un sottoinsieme di Incoming per costruzione), quindi il lato +5 non era mai
         raggiungibile per costruzione matematica, non solo raro. Sul lato negativo,
         col vecchio bug del tempo di attesa (azzerato appena velocita' >= 0.1 m/s,
@@ -963,7 +963,7 @@ class CityFlowEnv:
         di allora) era -156 - 0.5*1800 - 50 = -1106, cioe' -11.06 dopo /100 -- il
         vecchio -20 non era mai raggiunto nemmeno nel caso limite assoluto.
 
-        (2) 15/9/2026, [-10,0] -> [-4,0]: dopo la correzione del tempo di attesa
+        (2) [-10,0] -> [-4,0]: dopo la correzione del tempo di attesa
         (§10 di descrizioni/descrizione_stato_meta_reward.md: l'attesa ora e' ~2-3x piu' grande
         a scala tipica, misurato su modelli allenati veri, non solo sul worst case
         teorico) lo sweep su alpha e' stato riscalato in proporzione (0.2->0.07,
@@ -971,7 +971,7 @@ class CityFlowEnv:
         throughput. Worst case fisico con alpha=0.07: -156 - 0.07*1800 - 50 = -332,
         cioe' -3.32 dopo /100.
 
-        (3) 15/9/2026 (stesso giorno), [-4,0] -> [-3,0] e sweep ufficiale fissato a
+        (3) [-4,0] -> [-3,0] e sweep ufficiale fissato a
         alpha in {0.08, 0.04, 0.00} (valori tondi, sostituiscono {0.07,0.035,0.0}
         del punto 2 -- vedi descrizioni/descrizione_modelli.md §2): il worst case fisico coi
         nuovi valori (alpha=0.08, il piu' alto) e' -156 - 0.08*1800 - 50 = -350,
@@ -1007,7 +1007,7 @@ class CityFlowEnv:
                 rewards[iid] = -float(pressure) / 100.0  # riscalatura numerica, vedi docstring
             else:
                 # ── Reward avanzata: Throughput-based multi-obiettivo ──────────────
-                # Nota (analisi_bug.md #6): "passed" non distingue un veicolo
+                # Nota: "passed" non distingue un veicolo
                 # realmente transitato da uno rimosso dal motore per il noto bug
                 # dei veicoli "teletrasportati" in gridlock (vedi il commento
                 # analogo su MAX_PLAUSIBLE_TT in step()). Non e' un problema con
@@ -1041,8 +1041,7 @@ class CityFlowEnv:
                                 max_red_wait_time = wt
 
                 # 50.0 e' scelto per essere comparabile in scala a (passed-incoming),
-                # tipicamente decine di veicoli — non derivato analiticamente, vedi
-                # analisi_bug.md #8.
+                # tipicamente decine di veicoli; non derivato analiticamente.
                 wasted_green_penalty = 50.0 if (passed == 0 and incoming > 0) else 0.0
 
                 if self.use_pressure_reward_term:
@@ -1058,7 +1057,7 @@ class CityFlowEnv:
 
                 raw_reward = first_term - (self.alpha * max_red_wait_time) - wasted_green_penalty
                 normalized_reward = raw_reward / 100.0
-                # Clip abbassato da -3 a -2 il 16/9/2026 (Alessio): vedi
+                # Clip abbassato da -3 a -2 (Alessio): vedi
                 # descrizioni/descrizione_stato_meta_reward.md per il calcolo del worst
                 # case teorico e l'implicazione di un bound piu' stretto.
                 rewards[iid] = max(min(normalized_reward, 0.0), -2.0)
@@ -1082,7 +1081,7 @@ class CityFlowEnv:
         """Restituisce il totale dei veicoli in uscita (entro VISION_CUTOFF_M se
         use_vision_cutoff=True, sull'intera corsia altrimenti).
 
-        Bug corretto il 13/9/2026: il cutoff era applicato incondizionatamente,
+        Bug corretto: il cutoff era applicato incondizionatamente,
         ignorando self.use_vision_cutoff -- con reward_mode="paper" (usato dai
         preset "paper"/"environment", entrambi con use_vision_cutoff=False)
         questo mescolava un conteggio in ingresso a visibilita' globale
@@ -1116,7 +1115,7 @@ class CityFlowEnv:
         all'intersezione che questa corsia sta per raggiungere, stessa
         convenzione di n_vec in _get_observations(). Senza cutoff, l'intera
         corsia. Helper condiviso da _compute_lane_pressure_vector e
-        _compute_phase_pressure_vector (13/9/2026, vedi descrizioni/descrizione_stato_meta_reward.md):
+        _compute_phase_pressure_vector (vedi descrizioni/descrizione_stato_meta_reward.md):
         prima ciascuna delle due aveva una propria logica di cutoff
         (una addirittura nessuna, vedi nota storica in
         _compute_phase_pressure_vector) invece di applicare consistentemente
@@ -1154,7 +1153,7 @@ class CityFlowEnv:
             lane_pressure[k] = (veicoli_in_corsia_k - media(veicoli su ogni
                                 corsia in uscita RAGGIUNGIBILE da k)) / 30
 
-        Corretto il 13/9/2026 (vedi descrizioni/descrizione_stato_meta_reward.md, su segnalazione): la
+        Corretto (vedi descrizioni/descrizione_stato_meta_reward.md): la
         media in uscita era prima GLOBALE (tutti i veicoli in uscita
         dall'incrocio / tutte le corsie in uscita dell'incrocio), la stessa
         per ogni corsia in ingresso indipendentemente da quali uscite quella
@@ -1165,7 +1164,7 @@ class CityFlowEnv:
         coppia (corsia_in, corsia_out) specifica, non per un aggregato
         indifferenziato sull'intero incrocio.
 
-        Fattorizzato da get_spatial_meta_features il 12/9/2026 perche' riusato
+        Fattorizzato da get_spatial_meta_features perche' riusato
         anche da _get_avg_pressure_all_nodes() per calcolare la pressione
         media di TUTTI i nodi (serve a pressure_diff_neighbors). lane_vehicles/
         vehicle_distances possono essere passati gia' calcolati per evitare
@@ -1222,7 +1221,7 @@ class CityFlowEnv:
 
             phase_pressure[k] = (Σ_{(in,out) ∈ movimenti(fase k)} count(in) - count(out)) / 30.0
 
-        Corretto il 13/9/2026 (vedi descrizioni/descrizione_stato_meta_reward.md, su segnalazione):
+        Corretto (vedi descrizioni/descrizione_stato_meta_reward.md):
         prima ignorava SEMPRE self.use_vision_cutoff (piena visibilita' anche
         con use_vision_cutoff=True), per dare fedelmente al meta-learner il
         "vero" valore usato da MaxPressure. Ora rispetta il cutoff come tutto
@@ -1257,7 +1256,7 @@ class CityFlowEnv:
     def get_spatial_meta_features(self, inter_id: str) -> np.ndarray:
         """
         Features spaziali per il SMK-Learner (Section 4.3.1, Fig. 5b), riviste
-        il 12/9/2026 per rimuovere ridondanze con lo stato principale e una
+        per rimuovere ridondanze con lo stato principale e una
         feature degenere -- vedi descrizioni/descrizione_stato_meta_reward.md §2.2/§2.5 per la
         motivazione completa di ciascuna:
         - lane_pressure (N_LANES): pressione approssimata per corsia,
@@ -1274,9 +1273,9 @@ class CityFlowEnv:
         - traffic_asymmetry_ns_ew (1): pressione media sulle corsie N/S
           (indici 0-5, ordine canonico di GREEN_LANES_PER_PHASE) meno quella
           sulle corsie E/O (indici 6-11) dello stesso nodo.
-        - phase_pressure (N_PHASES): AGGIUNTA il 13/9/2026 per l'esperimento
-          meta_v3 (vedi descrizioni/descrizione_stato_meta_reward.md), SOLO nel SMK (non nel TMK, deciso
-          il 13/9/2026 -- e' un dato spaziale per fase, non una dinamica
+        - phase_pressure (N_PHASES): aggiunta per l'esperimento
+          meta_v3 (vedi descrizioni/descrizione_stato_meta_reward.md), SOLO nel SMK (non nel TMK --
+          e' un dato spaziale per fase, non una dinamica
           temporale) -- la stessa formula di pressione per movimento usata
           da MaxPressureAgent (vedi _compute_phase_pressure_vector),
           rispettando use_vision_cutoff come tutto il resto del file.
@@ -1321,7 +1320,7 @@ class CityFlowEnv:
     # (vedi descrizioni/descrizione_stato_meta_reward.md §2.5).
     _TREND_STEPS_BACK = 3
     # Soglia di saturazione per phase_dwell_time, per normalizzare in [0,1].
-    # Corretta il 13/9/2026 (vedi descrizioni/descrizione_stato_meta_reward.md, su segnalazione): con
+    # Corretta (vedi descrizioni/descrizione_stato_meta_reward.md): con
     # use_action_mask=True, self.consecutive_phases non supera mai 2 (la
     # maschera anti-starvation forza un cambio fase al 3o step consecutivo,
     # vedi get_invalid_actions()) -- un CAP=10 (il valore precedente, mai
@@ -1337,8 +1336,8 @@ class CityFlowEnv:
                                    history_len: int = 5,
                                    current_state: Optional[np.ndarray] = None) -> np.ndarray:
         """
-        Features temporali per il TMK-Learner (Section 4.3.1), riviste il
-        12/9/2026 -- vedi descrizioni/descrizione_stato_meta_reward.md §2.3/§2.5 per la motivazione
+        Features temporali per il TMK-Learner (Section 4.3.1), riviste --
+        vedi descrizioni/descrizione_stato_meta_reward.md §2.3/§2.5 per la motivazione
         completa di ciascuna:
         - queue_trend (N_LANES): n_vec(ora) − n_vec(qualche step fa), per
           corsia. Sostituisce queue_len (che ripeteva n_vec dello stato
@@ -1347,7 +1346,7 @@ class CityFlowEnv:
           è attiva (self.consecutive_phases, già tracciato per la maschera
           anti-starvation, mai esposto come feature finora), saturato e
           normalizzato in [0,1] (CAP=2 con maschera attiva, vedi
-          _DWELL_TIME_CAP_MASKED). Rivista il 13/9/2026: NON è più "quanto
+          _DWELL_TIME_CAP_MASKED). Rivista: NON è più "quanto
           e' rimasto aperto il verde" in senso di smaltimento coda (con la
           maschera anti-starvation il range reale è {0,1,2}, troppo corto
           per rappresentare uno smaltimento) — è invece un segnale su
@@ -1364,7 +1363,7 @@ class CityFlowEnv:
           grezzo (ridondante con la memoria che la LSTM mantiene già da
           sola in (h,c) — vedi §2.1/§2.3).
 
-        Nota 13/9/2026: `phase_pressure` (l'estensione di meta_v3) NON è più
+        Nota: `phase_pressure` (l'estensione di meta_v3) NON è più
         qui — solo nel SMK (get_spatial_meta_features). E' un dato spaziale
         per fase, non una dinamica temporale, e ripeterlo identico nel TMK
         non aggiungeva alcuna informazione che il TMK potesse usare in modo
@@ -1456,7 +1455,7 @@ class CityFlowEnv:
         Lista dei travel time individuali, usata sia da get_average_travel_time()
         che da get_travel_time_stats() — stessa fonte per entrambe, cosi' la
         media e le statistiche di coda sono sempre coerenti tra loro (vedi nota
-        del 13/9/2026 sotto).
+        sotto).
 
         Con include_unfinished=True (default): include anche i veicoli ancora in
         rete al momento della chiamata, contando il tempo gia' trascorso da quando
@@ -1507,7 +1506,7 @@ class CityFlowEnv:
         un veicolo mai arrivato entro fine episodio e' contato con il tempo gia'
         trascorso (lower bound) — se e' lui il caso peggiore in assoluto (il piu'
         delle volte lo e', essendo per definizione ancora in viaggio), e' quello il
-        valore che compare in max/percentili. Correzione del 13/9/2026: prima
+        valore che compare in max/percentili. Corretto: prima
         veniva calcolato solo su self.arrived_tt (soli arrivati), inconsistente con
         get_average_travel_time — un veicolo mai arrivato, il candidato piu' ovvio
         per il caso peggiore, non compariva mai in tt_max.
@@ -1582,7 +1581,7 @@ class CityFlowEnv:
         assoluto osservato su una singola intersezione (worst_wait), e la
         variante "_resolved" di max_wait_ns/ew.
 
-        Nota importante (scoperta il 13/9/2026 confrontando un record con la
+        Nota importante (scoperta confrontando un record con la
         traiettoria vera nel replay): max_wait_ns/ew possono provenire da un
         veicolo ancora fermo nell'ISTANTE ESATTO in cui l'episodio finisce —
         l'attesa "vera" potrebbe essere anche piu' lunga di quella riportata,
@@ -1708,27 +1707,27 @@ class CityFlowEnv:
     def observation_dim(self) -> int:
         """Dimensione del vettore di osservazione per agente (dipende da
         use_wait_vec e, se attivo, da use_phase_pressure_state: +N_PHASES,
-        esperimento 13/9/2026, vedi descrizioni/descrizione_stato_meta_reward.md §1)."""
+        esperimento, vedi descrizioni/descrizione_stato_meta_reward.md §1)."""
         base = STATE_DIM_FULL if self.use_wait_vec else STATE_DIM_PAPER
         return base + (N_PHASES if self.use_phase_pressure_state else 0)
 
     @property
     def spatial_meta_dim(self) -> int:
-        """Dimensione delle feature spaziali per SMK-Learner (rivista il
-        12/9/2026, vedi descrizioni/descrizione_stato_meta_reward.md §2.5, ed estesa il 13/9/2026 per
+        """Dimensione delle feature spaziali per SMK-Learner (rivista,
+        vedi descrizioni/descrizione_stato_meta_reward.md §2.5, ed estesa per
         meta_v3): lane_pressure (N_LANES) + real_degree (1) +
         pressure_diff_neighbors (num_neighbors) + traffic_asymmetry_ns_ew (1)
         + phase_pressure (N_PHASES) se use_phase_pressure_meta=True (default),
-        altrimenti dim meta_v2 (senza phase_pressure). Deciso il 13/9/2026:
-        phase_pressure va SOLO qui, non nel TMK (vedi temporal_meta_dim)."""
+        altrimenti dim meta_v2 (senza phase_pressure). phase_pressure va
+        SOLO qui, non nel TMK (vedi temporal_meta_dim)."""
         return N_LANES + 1 + self.num_neighbors + 1 + (N_PHASES if self.use_phase_pressure_meta else 0)
 
     @property
     def temporal_meta_dim(self) -> int:
-        """Dimensione delle feature temporali per TMK-Learner (rivista il
-        12/9/2026, vedi descrizioni/descrizione_stato_meta_reward.md §2.5): queue_trend (N_LANES) +
+        """Dimensione delle feature temporali per TMK-Learner (rivista,
+        vedi descrizioni/descrizione_stato_meta_reward.md §2.5): queue_trend (N_LANES) +
         phase_dwell_time (1) + queue_volatility (N_LANES). Fissa a 25 --
-        non dipende da use_phase_pressure_meta: dal 13/9/2026 la feature
+        non dipende da use_phase_pressure_meta: la feature
         phase_pressure di meta_v3 va solo nel SMK (vedi spatial_meta_dim),
         mai qui."""
         return N_LANES + 1 + N_LANES

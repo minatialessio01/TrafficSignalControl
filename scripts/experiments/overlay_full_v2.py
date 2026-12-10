@@ -59,7 +59,7 @@ LABELS = {
 # (group_key, model_ids, nome cartella per-config -- distinto sia dalle
 # cartelle "vecchie" a barre affiancate sia da compare_overlay_3stat)
 #
-# 17/9/2026 (2): "official" non ha piu' senso ora che soft-wait-scale e' lo
+# "official" non ha piu' senso ora che soft-wait-scale e' lo
 # standard per ogni modello di questo lavoro: eliminata la distinzione,
 # tutte le cartelle risultati sono state rinominate togliendo sia
 # "_official" sia il suffisso "_softwait" ormai ridondante (vedi
@@ -90,9 +90,11 @@ CFG_LABELS = {c: l for c, l, _r in ALL_CONFIGS}
 
 SEED_SUFFIXES = ["", "2", "3", "4", "5"]
 
-# 19/9/2026: le config con corsie da 260m ("200m") avevano max wait
-# sottostimato dal vincolo di visibilita' (144,3m dall'incrocio) -- vedi
-# memoria "maxwait-vision-cutoff-fix". Per queste due usiamo i nuovi campi
+# Le config con corsie da 260m ("200m") avevano max wait
+# sottostimato dal vincolo di visibilita' (144,3m dall'incrocio): il campo
+# originale troncava il conteggio al cutoff, un contatore parallelo sulla
+# corsia intera lo corregge (vedi descrizioni/descrizione_stato_meta_reward.md).
+# Per queste due usiamo i nuovi campi
 # wait_max_ns_full/ew_full (piena corsia, ri-testati il 19/9), per le altre
 # 5 config di test e le 3 di training i vecchi campi restano corretti.
 FULL_LANE_CFGS = {"config_4x4_200m_6k_flat", "config_4x4_200m_6k_peak"}

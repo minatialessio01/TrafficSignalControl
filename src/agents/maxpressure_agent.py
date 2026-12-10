@@ -54,8 +54,8 @@ class MaxPressureAgent:
                   maschera indipendentemente da env.use_action_mask, per
                   non alterare i risultati "MaxPressure" gia' usati nella
                   tesi. Va attivato esplicitamente solo per il confronto
-                  ad hoc "MaxPressure con maschera" (richiesto il
-                  24/9/2026, mai parte degli studi standard).
+                  ad hoc "MaxPressure con maschera" (mai parte degli
+                  studi standard).
     """
 
     def __init__(self, n_phases: int = 8, respect_mask: bool = False):

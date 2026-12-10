@@ -19,7 +19,7 @@ La differenza rispetto a MetaSTGAT:
   - STGAT usa i pesi fissi standard di LSTM e GAT
   - MetaSTGAT usa i pesi dinamici generati dai meta-learner
 
-Self-loop su edge_index (12/9/2026, coerenza con la stessa modifica applicata
+Self-loop su edge_index (coerenza con la stessa modifica applicata
 a MetaSTGAT -- vedi metastgat.py e descrizioni/descrizione_gcn_sonar.md §0): come
 MetaGATLayer, anche StandardGATLayer non riceveva mai self-loop, la stessa
 deviazione dalla formulazione standard di Velickovic et al. (2018). Corretta
@@ -31,7 +31,6 @@ import math
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 from .meta_gcn import add_self_loops
 from .state_encoder import DualStateEncoder

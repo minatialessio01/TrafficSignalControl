@@ -5,8 +5,11 @@ meccanismi spaziali), oltre le medie già riportate in tesi: tendenze
 generali, comportamento per-configurazione, e cause plausibili. Dati da
 `results/<modello>/test_summaries/*.json` (train: 3 config, nessun seed;
 test: 7 config × 5 seed, media). Per le due config da 200m si usa
-`wait_max_ns_full/ew_full` (vedi `maxwait-vision-cutoff-fix` in memoria),
-per le altre 5 i campi originali — invariati.
+`wait_max_ns_full/ew_full`: il campo originale `wait_max_ns/ew` troncava il
+conteggio al cutoff di visibilità (144m), sottostimando l'attesa sulle
+corsie da 260m; il campo `_full` lo ricalcola sulla corsia intera con un
+contatore parallelo (vedi `descrizioni/descrizione_stato_meta_reward.md`).
+Per le altre 5 config, non affette dal problema, si usano i campi originali — invariati.
 
 Nota metodologica: i valori di trip completion (`tc`) citati qui, quando non
 esplicitamente presi dalla Tabella~\ref{tab:tc-adjusted} della

@@ -28,8 +28,8 @@ Implementa l'Algorithm 1 dell'articolo (raccolta episodio → update del modello
 | `paper` | paper | **tutti**: vision_cutoff, wait_vec, action_mask, bptt, double_dqn, per, huber, soft_update, grad_clip, warmup, cyclic_exploration, tanh_meta | Replica fedele della procedura originale Wang et al. 2022 |
 | `environment` | paper | vision_cutoff, wait_vec, action_mask | Quanto incide l'ingegnerizzazione dell'MDP (reward, visibilità, wait_vec, anti-starvation) |
 | `temporal` | custom | bptt | Quanto incide BPTT+burn-in (R2D2-style) sulla Meta-LSTM |
-| `rl_core` | custom | double_dqn | Quanto incide Double DQN sulla sovrastima dei Q-value |
-| `replay_stability` | custom | per, huber, soft_update, grad_clip, warmup, cyclic_exploration, tanh_meta | Quanto incidono PER/IS, ottimizzazione robusta, warm-up ed esplorazione ciclica |
+| `single_dqn` | custom | double_dqn | Quanto incide Double DQN sulla sovrastima dei Q-value |
+| `vanilla_buffer` | custom | per, huber, soft_update, grad_clip, warmup, cyclic_exploration, tanh_meta | Quanto incidono PER/IS, ottimizzazione robusta, warm-up ed esplorazione ciclica |
 
 Ogni flag atomico (`--reward-mode`, `--no-vision-cutoff`, `--no-wait-vec`, `--no-action-mask`, `--no-bptt`, `--no-double-dqn`, `--no-per`, `--no-huber`, `--no-soft-update`, `--no-grad-clip`, `--no-warmup`, `--no-cyclic-exploration`, `--no-tanh-meta`) resta comunque disponibile per combinazioni ad-hoc fuori dai 6 preset.
 
@@ -39,7 +39,7 @@ Ogni flag atomico (`--reward-mode`, `--no-vision-cutoff`, `--no-wait-vec`, `--no
 2. **Training vero**: per ogni episodio, `switch_variant(_variant_idx(episode, n_variants))` seleziona la config di questo episodio, poi si raccoglie l'episodio e si chiama `agent.update(n_updates=100)` — **100 gradient step per episodio, un numero fisso indipendente dal numero di step ambientali** (120 con episodi da 1800s): non c'è alcun vincolo che li leghi, è un iperparametro ereditato dal paper (rimasto 100 anche quando la durata degli episodi era diversa). L'epsilon decade una volta per episodio, verso `epsilon_end` raggiunto a `eps_fraction=0.6` degli episodi totali (`_eps_decay_for()`, ricalcolato in base a `--episodes` effettivo, non un tasso fisso).
 3. **Esplorazione ciclica** (ogni 10 episodi, disattivabile con `--no-cyclic-exploration`): un episodio extra con `epsilon=1.0`, **non usato per l'update dei pesi** (si esegue subito dopo l'episodio normale di quello stesso indice, sulla stessa variante già attiva — non sceglie esplicitamente una config, eredita quella corrente). Con 3 varianti di training e `episode % 10 == 0`, su 100 episodi le occorrenze (10,20,...,90) cadono su tutte e 3 le varianti in modo perfettamente bilanciato (3 occorrenze a testa), per pura aritmetica (10 e 3 coprimi, 90/10 multiplo di 3) — non è una garanzia strutturale del codice, va riverificata se si cambiano questi numeri.
 
-   **Ipotesi valutata e non applicata (11-12/9/2026)**: fermarla non appena `epsilon` raggiunge `epsilon_end`, sull'idea che un episodio interamente casuale a policy ormai quasi greedy inserisca nel buffer transizioni fuori distribuzione con `max_priority` (stessa priorità di una sequenza buona), che il PER ricampia subito prima di sapere se sono informative. Il segnale sulla loss (un picco ripetuto subito dopo ogni occorrenza tardiva) era reale, ma controllando per la variante di training attiva — che cambia comunque ad ogni episodio — l'effetto sul travel time dell'episodio successivo è risultato inconcludente (un caso su tre nettamente migliore, non peggiore). Non abbastanza per modificare un meccanismo esistente e deliberatamente documentato (M9 in `descrizione_modelli.md` §1, pensato per esplorare "anche a training avanzato"): il comportamento resta quello originale. Da riconsiderare con un vero confronto A/B a valle di un training completo.
+   **Ipotesi valutata e non applicata**: fermarla non appena `epsilon` raggiunge `epsilon_end`, sull'idea che un episodio interamente casuale a policy ormai quasi greedy inserisca nel buffer transizioni fuori distribuzione con `max_priority` (stessa priorità di una sequenza buona), che il PER ricampia subito prima di sapere se sono informative. Il segnale sulla loss (un picco ripetuto subito dopo ogni occorrenza tardiva) era reale, ma controllando per la variante di training attiva — che cambia comunque ad ogni episodio — l'effetto sul travel time dell'episodio successivo è risultato inconcludente (un caso su tre nettamente migliore, non peggiore). Non abbastanza per modificare un meccanismo esistente e deliberatamente documentato (M9 in `descrizione_modelli.md` §1, pensato per esplorare "anche a training avanzato"): il comportamento resta quello originale. Da riconsiderare con un vero confronto A/B a valle di un training completo.
 
 ### Multi-variante di training (`--config` con più file)
 
@@ -48,9 +48,9 @@ Ogni flag atomico (`--reward-mode`, `--no-vision-cutoff`, `--no-wait-vec`, `--no
 ### Checkpoint, interruzione, resume
 
 - **Periodico**: ogni `checkpoint_interval=10` episodi (`logger.should_save_checkpoint()`), file `checkpoint_epXXXX.pt`.
-- **Best model**: `best_model.pt`, aggiornato ogni volta che si stabilisce un nuovo record (`agent.save_best()`). **Cambiato il 15/9/2026**: il criterio non è più il TT grezzo del singolo episodio, ma la media mobile degli ultimi 10 episodi (`RunningMetrics.last_n_avg_travel_time`, la stessa convenzione dichiarata dal paper originale — "the average value of the last ten tests"). Un minimo su un solo episodio è troppo sensibile al rumore (variante di traffico ciclata quell'episodio, stocasticità della simulazione): può stabilire un record che nessun episodio successivo, pur con una policy migliore, riesce più a battere per puro caso. Vale solo per i modelli allenati da zero dopo questa modifica, non retroattivo su checkpoint di modelli già allenati.
+- **Best model**: `best_model.pt`, aggiornato ogni volta che si stabilisce un nuovo record (`agent.save_best()`). Il criterio non è il TT grezzo del singolo episodio, ma la media mobile degli ultimi 10 episodi (`RunningMetrics.last_n_avg_travel_time`, la stessa convenzione dichiarata dal paper originale — "the average value of the last ten tests"). Un minimo su un solo episodio è troppo sensibile al rumore (variante di traffico ciclata quell'episodio, stocasticità della simulazione): può stabilire un record che nessun episodio successivo, pur con una policy migliore, riesce più a battere per puro caso. Vale solo per i modelli allenati da zero dopo questa modifica, non retroattivo su checkpoint di modelli già allenati.
 - **Ctrl+C**: `TrainingLogger` intercetta SIGINT, ma non interrompe a metà episodio — imposta un flag, l'episodio in corso finisce, poi si salva un checkpoint d'emergenza e si stampa il comando `--resume` esatto. **Se il processo gira in un container Docker headless**, Ctrl+C da tastiera non arriva: va inviato un SIGINT esplicito al processo (es. `docker stop -s SIGINT -t <timeout>`, con timeout abbastanza lungo da coprire la fine dell'episodio in corso).
-- **`--resume <checkpoint>`**: ripristina pesi, optimizer, `episode`, `epsilon`, `best_travel_time` e **il replay buffer** (bug corretto l'11/9/2026 — senza, il buffer ripartiva vuoto). Il ciclo tra varianti di training riprende automaticamente allineato, perché `_variant_idx()` dipende solo dal numero assoluto di episodio, non da uno stato salvato a parte.
+- **`--resume <checkpoint>`**: ripristina pesi, optimizer, `episode`, `epsilon`, `best_travel_time` e **il replay buffer** (bug corretto — senza, il buffer ripartiva vuoto). Il ciclo tra varianti di training riprende automaticamente allineato, perché `_variant_idx()` dipende solo dal numero assoluto di episodio, non da uno stato salvato a parte.
 - **`--stop-at N`**: ferma il training a un episodio specifico (utile per test/debug), salva un checkpoint.
 - Alla fine di un training **non interrotto**, si genera `training_curves.png` (TT/throughput/loss vs episodio) e si esegue la **selezione finale** (sotto).
 
@@ -58,9 +58,9 @@ Ogni flag atomico (`--reward-mode`, `--no-vision-cutoff`, `--no-wait-vec`, `--no
 
 A fine training confronta `final_model.pth` (ultimo episodio) e `best_model.pt` (miglior media mobile mai vista, vedi sopra) su `--select-best-config`, con `--select-best-episodes=1` episodio per config ciascuno (a epsilon=0 e simulazione deterministica, ripetere non aggiunge informazione). Il vincitore è copiato in `selected_model.pth`, che `test.py` cerca con priorità massima. Disattivabile con `--no-select-best`.
 
-> **Cambiato il 15/9/2026**: `--select-best-config` accetta ora una **lista** di config (`nargs="+"`), non più una sola. Default: 3 varianti seed della stessa config di validazione (`config_4x4_100m_6k_flat.json` + `...flat2.json` + `...flat3.json`, stessa densità/topologia/arteria, seed 42/52/62, generate con `generate_synthetic_data.py`, mai viste in training né nelle altre due). Il punteggio di ciascun candidato (`final_model`/`best_model`) è la media del TT sulle 3, non il valore di una sola — un solo episodio su una sola config è un test statistico troppo debole per una decisione che poi si applica all'intero test suite finale (10 config). `selection_summary.json` riporta sia la media (`*_tt_avg`) sia il dettaglio per config (`*_tt_per_config`). Retrocompatibile: passare una sola config si comporta come prima.
+> **Nota**: `--select-best-config` accetta una **lista** di config (`nargs="+"`), non più una sola. Default: 3 varianti seed della stessa config di validazione (`config_4x4_100m_6k_flat.json` + `...flat2.json` + `...flat3.json`, stessa densità/topologia/arteria, seed 42/52/62, generate con `generate_synthetic_data.py`, mai viste in training né nelle altre due). Il punteggio di ciascun candidato (`final_model`/`best_model`) è la media del TT sulle 3, non il valore di una sola — un solo episodio su una sola config è un test statistico troppo debole per una decisione che poi si applica all'intero test suite finale (10 config). `selection_summary.json` riporta sia la media (`*_tt_avg`) sia il dettaglio per config (`*_tt_per_config`). Retrocompatibile: passare una sola config si comporta come prima.
 
-> **Bug trovato e corretto il 15/9/2026**: l'`eval_args` costruito internamente da
+> **Bug trovato e corretto**: l'`eval_args` costruito internamente da
 > `run_final_selection` per richiamare `scripts.test.evaluate()` non includeva
 > `num_layers`, quindi con `--num-layers 2` la valutazione ricostruiva sempre un
 > modello a 1 layer e falliva il caricamento del checkpoint ("Unexpected key(s)
@@ -71,7 +71,7 @@ A fine training confronta `final_model.pth` (ultimo episodio) e `best_model.pt` 
 > come fallback"), quindi il training non si interrompe e il modello resta
 > utilizzabile, solo senza il confronto automatico final/best. Fix: aggiunto
 > `num_layers=getattr(args, "num_layers", 1)` all'`eval_args`. Il primo
-> `metastgat_2l_pro_0.08_official` (15/9/2026, coda notturna) ha incontrato
+> `metastgat_2l_pro_0.08_official` ha incontrato
 > questo bug prima del fix: la sua selezione finale ha usato il fallback, non
 > il confronto vero — non invalida il modello, ma vale la pena saperlo se in
 > futuro si nota che `best_model.pt` sembrava oggettivamente migliore di
@@ -79,7 +79,7 @@ A fine training confronta `final_model.pth` (ultimo episodio) e `best_model.pt` 
 
 ### Modelli addestrabili
 
-`--model {MetaSTGAT, STGAT, FixedTime, CoLight}`. `FixedTime` salta tutta l'infrastruttura DQN (`run_fixedtime()`: nessun training, solo valutazione su pochi episodi). `CoLight` è referenziato nel parser ma il modulo `src/agents/colight_agent.py` **non esiste più** nell'albero corrente — scegliere `--model CoLight` fallisce all'import.
+`--model {MetaSTGAT, MetaSTGNN, MetaSTSONAR, STGAT, FixedTime}`. `FixedTime` salta tutta l'infrastruttura DQN (`run_fixedtime()`: nessun training, solo valutazione su pochi episodi). Un'integrazione sperimentale di CoLight via LibSignal è stata abbandonata e rimossa (parser, Dockerfile, dipendenze `pfrl`/`gym`): CoLight resta solo come riferimento di letteratura, vedi `descrizione_letteratura_correlata.md`.
 
 ### Uso
 
@@ -107,14 +107,14 @@ python scripts/train.py --config configs/config_4x4_100m_train1.json \
 
 ## `test.py` — valutazione
 
-Carica un checkpoint (priorità di ricerca in `--output-dir`: `selected_model.pth` → `final_model.pth` → `best_model.pt` → `checkpoint_ep*.pt` più recente) e lo valuta per `--n-eval` episodi su una config, con `epsilon=0` (nessuna esplorazione). Default `--n-eval=1`: con flow/seed CityFlow fissi e `laneChange=False` la simulazione è deterministica bit-per-bit, ripeterla non riduce alcuna varianza reale.
+Carica un checkpoint (priorità di ricerca in `--output-dir`: `selected_model.pth` → `final_model.pth` → `best_model.pt` → `checkpoint_ep*.pt` più recente) e lo valuta per `--n-eval` episodi su una config, con `epsilon=0` (nessuna esplorazione). Default `--n-eval=1`: con flow/seed CityFlow fissi e `laneChange=False` la simulazione è deterministica, a patto di fissare anche `PYTHONHASHSEED` (lo fa il `Dockerfile`): l'ordine di iterazione dei set di ID veicolo dipende dall'hash randomization di Python e cambia l'ordine delle somme in virgola mobile, quindi senza seed fisso due run possono differire di qualche secondo di TT.
 
 Per ogni episodio salva/stampa (dettaglio formule in [descrizione_metriche.md](descrizione_metriche.md)):
 - `travel_time` (metrica di ranking, include i veicoli non ancora arrivati) e `travel_time_completed_only` (solo arrivati, informativo);
 - `throughput`, `total_vehicles`;
 - percentuali di scelta di ciascuna delle 8 fasi (`phase_pct_0..7`);
 - coda del travel time dei soli arrivati: `tt_max`, `tt_std`, `tt_p50/p90/p95/p99`;
-- equità direzionale: `wait_avg_ns/max_ns`, `wait_avg_ew/max_ew`, `wait_worst`.
+- attesa per direzione (max wait): `wait_avg_ns/max_ns`, `wait_avg_ew/max_ew`, `wait_worst`.
 
 Output: `test_<config>.csv` (una riga per episodio), `test_summary_<config>.json` (medie), `phase_pct_<config>.png` (barplot fasi). `--model {MetaSTGAT, STGAT, FixedTime, MaxPressure}` — `FixedTime`/`MaxPressure` non richiedono checkpoint. `--ablation` seleziona il preset per configurare `CityFlowEnv` **esattamente come in training** (deve corrispondere, altrimenti dimensioni di stato/meta-feature non combaciano col checkpoint).
 
@@ -125,49 +125,50 @@ python scripts/test.py --config configs/config_4x4_100m_6k_peak.json \
 
 ---
 
-## `main.py` — punto di ingresso unico della pipeline sperimentale
+## `main.py` — punto di ingresso unico (usato da `run.sh` / `run.ps1`)
 
-Esegue **in-process** (nessun subprocess — `import train as train_mod` / `import test as test_mod`, quindi debuggabile con breakpoint) l'intera pipeline train→validazione→test→plot per uno o più modelli.
+Esegue **in-process** (`import train as train_mod` / `import test as test_mod`, quindi debuggabile con breakpoint) training, valutazione e grafici per uno o più modelli della tesi. Scrive sempre in `outputs/`, mai in `results/`.
 
-**`MODEL_REGISTRY`** — gli 8 modelli confrontabili:
+**Registro dei modelli** — `scripts/registry.py` contiene i 15 modelli della tesi con i flag esatti di ogni run (preset, `alpha`, `--soft-wait-scale`, numero di layer, ricorrenze SONAR, seed) e la mappa verso il checkpoint originale in `results/`. Gruppi: `study1` (Pro + 3 valori di alpha + baseline), `study2` (le 5 ablation), `study3` (GAT/GCN/SONAR), `baselines`, `all`.
 
 | model_id | `--model` | `--ablation` | Allenabile |
 |---|---|---|---|
-| `metastgat_pro` | MetaSTGAT | pro | sì |
-| `metastgat_paper` | MetaSTGAT | paper | sì |
+| `metastgat_pro`, `metastgat_pro_alpha0.04`, `metastgat_pro_alpha0.00` | MetaSTGAT | pro | sì |
+| `ablation_paper` | MetaSTGAT | paper | sì |
 | `ablation_environment` | MetaSTGAT | environment | sì |
 | `ablation_temporal` | MetaSTGAT | temporal | sì |
-| `ablation_rl_core` | MetaSTGAT | rl_core | sì |
-| `ablation_replay_stability` | MetaSTGAT | replay_stability | sì |
-| `fixedtime` | FixedTime | — | no (solo test) |
-| `maxpressure` | MaxPressure | — | no (solo test) |
+| `ablation_single_dqn` | MetaSTGAT | single_dqn | sì |
+| `ablation_vanilla_buffer` | MetaSTGAT | vanilla_buffer | sì |
+| `metastgat_2l` | MetaSTGAT (2 layer) | pro | sì |
+| `metastgcn_1l`, `metastgcn_2l` | MetaSTGNN | pro | sì |
+| `metastsonar_l2`, `metastsonar_l4` | MetaSTSONAR | pro | sì |
+| `fixedtime`, `maxpressure` | FixedTime / MaxPressure | — | no (solo test) |
 
-**Suddivisione dati** (default, sovrascrivibile da CLI — vedi [descrizione_configurazioni.md](descrizione_configurazioni.md)):
-- `DEFAULT_TRAIN_CONFIGS` — le 3 varianti seed di `config_4x4_100m_train*.json`, cicliche.
-- `DEFAULT_VALIDATION_CONFIG` — `config_4x4_100m_6k_flat.json`, usata da `train.py --select-best-config`.
-- `DEFAULT_TEST_CONFIGS` — le altre 7 config (stress/generalizzazione topologica), mai viste in training/selezione.
-
-Per ogni `model_id` in `--models` (o `--model` per uno solo): se allenabile, `train_one_model()` chiama `train_mod.run_training()` con `--config` = tutte le train-configs, poi `test_one_model()` valuta su **sia** le `--train-configs` **che** le `--test-configs` (prassi introdotta il 13/9/2026: prima si testava solo sulla generalizzazione, ma `compare_models.py` confronta i modelli anche sulle config di training — vedi sotto — quindi ogni modello va sempre testato su tutte e 10). Libera la memoria CUDA tra un modello e l'altro (`gc.collect()`+`torch.cuda.empty_cache()`, essendo tutto in-process). Salva `experiment_summary.json` e, a meno di `--no-plot`, chiama `plot_results.py` in-process a fine pipeline.
+**Sottocomandi:**
+- `list` — elenca modelli e gruppi.
+- `evaluate <modelli|gruppi>` — valuta i pesi pubblicati (`models/<id>.weights.pt`) sulle 38 config della tesi (3 di training + 7 di test x 5 seed); `--quick` usa solo le 7 config di test base. Con più modelli genera anche i grafici di `compare_models.py` in `outputs/plots/`.
+- `train <modelli|gruppi>` — allena con il protocollo della tesi (100 episodi sulle 3 config di training in ciclo, target update hard, selezione finale sulle 3 config di validazione `config_4x4_100m_6k_flat*`), poi valuta il modello selezionato.
+- `demo <modello>` — valuta un modello su una config e apre il replay nel viewer web di CityFlow (porta 8080).
 
 ```bash
-# Un solo modello (debug)
-python scripts/main.py --model metastgat_pro --episodes-per-config 100
-
-# Tutti gli 8 modelli
-python scripts/main.py --models all
+python scripts/main.py list
+python scripts/main.py evaluate metastgat_pro --quick
+python scripts/main.py evaluate study2
+python scripts/main.py train metastgat_pro --episodes 100
+python scripts/main.py demo metastgat_pro
 ```
 
 ---
 
 ## `plot_results.py` — grafici e tabelle comparative
 
-Legge `results/<model_id>/` per tutti i modelli presenti e genera in `results/plots/`:
+Legge `outputs/<model_id>/` (o la cartella data con `--results-dir`) per tutti i modelli presenti e genera in `outputs/plots/`:
 - `loss_<model>.png` / `travel_time_training_<model>.png` — curve di training con media mobile (da `training_log.csv`).
 - `phase_pct_<model>.png` — distribuzione media delle fasi in test (media su tutte le config di test).
-- `bars_tt_<config>.png` / `bars_tp_<config>.png` — barplot TT/throughput per config di test, **solo sui 4 modelli principali** (`MAIN_MODELS = [metastgat_pro, metastgat_paper, fixedtime, maxpressure]`, per non affollare il grafico — le ablation restano nelle tabelle).
+- `bars_tt_<config>.png` / `bars_tp_<config>.png` — barplot TT/throughput per config di test, **solo sui 4 modelli principali** (`MAIN_MODELS = [metastgat_pro, ablation_paper, fixedtime, maxpressure]`, per non affollare il grafico — le ablation restano nelle tabelle).
 - `table_travel_time.csv/.tex`, `table_throughput.csv/.tex` — tabelle complete (tutti i modelli × tutte le config), con il valore migliore di ogni colonna in grassetto nel `.tex`. Il throughput in tabella è **percentuale sui veicoli spawnati** (`avg_throughput/total_vehicles*100`), diversamente dal valore assoluto stampato da `test.py`.
 
-Palette colori fissa per modello (`MODEL_COLORS`), CVD-safe, coerente in ogni grafico. Eseguibile standalone (`python scripts/plot_results.py --results-dir results`) o richiamato in-process da `main.py`.
+Palette colori fissa per modello (`MODEL_COLORS`, condivisa con `compare_models.py`). Eseguibile standalone: `python scripts/plot_results.py --results-dir outputs`.
 
 ---
 
@@ -177,7 +178,7 @@ Complementare a `plot_results.py`: dove quello aggrega tutte le config in un uni
 
 Usa sempre le metriche "caso peggiore incluso" (`tt_max`, `wait_max_ns`/`wait_max_ew`) come valori ufficiali — mai le varianti `_resolved`/solo-stalli-conclusi, tenute solo come colonna informativa nella tabella stampata a schermo — scelta deliberata: un veicolo mai arrivato o uno stallo mai risolto è il caso peggiore reale, escluderlo premierebbe un modello che si comporta peggio (vedi [descrizione_metriche.md](descrizione_metriche.md) §1 e §5).
 
-Nei grafici (non nella tabella stampata a schermo, che segue sempre l'ordine di `--model-ids`), le barre sono ordinate dal peggiore al migliore per TT medio **su quella specifica config** (13/9/2026, richiesto per leggere i grafici più rapidamente) — l'ordine può quindi cambiare da un grafico all'altro se il ranking dei modelli non è lo stesso su tutte le config.
+Nei grafici (non nella tabella stampata a schermo, che segue sempre l'ordine di `--model-ids`), le barre sono ordinate dal peggiore al migliore per TT medio **su quella specifica config** (per leggere i grafici più rapidamente) — l'ordine può quindi cambiare da un grafico all'altro se il ranking dei modelli non è lo stesso su tutte le config.
 
 ```bash
 python scripts/compare_models.py --model-ids metastgat_pro_0.5 metastgat_pro_0.2 maxpressure
@@ -209,4 +210,5 @@ python scripts/inspect_replay.py --config configs/config_4x4_100m_train1.json \
 - `download_real_data.py`, le cartelle `data/hangzhou`/`data/jinan`: il progetto ha abbandonato i dataset reali di CoLight in favore di reti sintetiche interamente parametriche (vedi `descrizione_configurazioni.md`).
 - `scripts/legacy/` (vecchi script di ablation "a componenti" e generalizzazione zero-shot manuale): rimossa, sostituita dal sistema di preset `--ablation` e dalla generalizzazione integrata in `main.py`/`test.py`.
 - `run_experiment.py`: la sua logica di orchestrazione multi-modello è confluita in `main.py`, che fa lo stesso lavoro in-process (più comodo da debuggare) più la modalità a singolo modello.
-- `compare_distributions.py` (violin plot per-veicolo): rimosso il 13/9/2026, scelta deliberata di semplificare il confronto a un solo tipo di grafico (`compare_models.py`). `test.py` continua a scrivere `raw_distributions_<config>.json` e `CityFlowEnv.get_raw_vehicle_waits()`/`get_raw_travel_times()` restano nel codice ma non hanno più alcun consumatore: nessuno script li legge più.
+- `compare_distributions.py` (violin plot per-veicolo): rimosso, scelta deliberata di semplificare il confronto a un solo tipo di grafico (`compare_models.py`). `test.py` continua a scrivere `raw_distributions_<config>.json` e `CityFlowEnv.get_raw_vehicle_waits()`/`get_raw_travel_times()` restano nel codice ma non hanno più alcun consumatore: nessuno script li legge più.
+- `compare_spatial_mechanisms.py`: il suo registro dei modelli GAT/GCN/SONAR è confluito in `scripts/registry.py`, usato da `main.py`.

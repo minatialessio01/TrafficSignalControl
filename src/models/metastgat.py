@@ -30,7 +30,7 @@ identico bit-per-bit alla versione precedente di questo file (nessuna
 regressione sul modello Pro gia' validato -- verificato con un test di forma,
 vedi descrizioni/descrizione_gcn_sonar.md).
 
-Self-loop su edge_index (12/9/2026, decisione definitiva -- vedi
+Self-loop su edge_index (decisione definitiva -- vedi
 descrizioni/descrizione_gcn_sonar.md §0 e descrizioni/descrizione_modelli.md §4): il Meta-GAT originale
 non aggiungeva mai self-loop a edge_index, una deviazione dalla formulazione
 standard di Velickovic et al. (2018), che include esplicitamente il nodo nel
@@ -40,7 +40,7 @@ miglioramento del travel time medio del 9.5% (alpha=0.2) e 18.4% (alpha=0.0),
 IDENTICO in proporzione tra config di training e di generalizzazione -- non
 overfitting alla topologia vista in training, un effetto strutturale reale.
 Essendo ora parte dell'architettura base (non un flag di ablation), si applica
-a ogni preset (pro/paper/environment/temporal/rl_core/replay_stability) senza
+a ogni preset (pro/paper/environment/temporal/single_dqn/vanilla_buffer) senza
 eccezioni: ogni modello MetaSTGAT allenato PRIMA di questa modifica (tutti i
 model_id sotto results/ tranne i tre *_self_loop) non e' piu' comparabile ad
 armi pari con un modello allenato dopo -- vanno ri-allenati per restare validi
@@ -100,8 +100,8 @@ class MetaSTGAT(nn.Module):
         self.num_heads = num_heads
         self.n_actions = n_actions
         self.num_layers = num_layers
-        # Self-loop su edge_index, parte permanente dell'architettura dal
-        # 12/9/2026 (vedi nota in cima al file) -- cache per evitare di
+        # Self-loop su edge_index, parte permanente dell'architettura
+        # (vedi nota in cima al file) -- cache per evitare di
         # ricalcolarli ad ogni forward (edge_index e' costante per l'intera
         # config), chiave = (id(edge_index), N).
         self._self_loop_cache = {}

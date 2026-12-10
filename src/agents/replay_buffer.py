@@ -6,7 +6,6 @@ Supporta il campionamento di traiettorie continue di lunghezza L
 per l'addestramento della rete con BPTT (Backpropagation Through Time).
 """
 
-import random
 from collections import deque
 from typing import List, Optional
 
@@ -48,8 +47,8 @@ class ReplayBuffer:
             use_per: se False, il campionamento e' uniforme sulle sequenze valide
                      (non solo pesato dalla priorita' TD) e i pesi di importance
                      sampling restituiti sono sempre 1.0 -- replica fedele di un
-                     buffer piatto/uniforme (preset 'paper'/'replay_stability').
-                     Bug corretto il 13/9/2026: prima di questa modifica
+                     buffer piatto/uniforme (preset 'paper'/'vanilla_buffer').
+                     Bug corretto: prima di questa modifica
                      sample_sequences() campionava sempre per priorita'
                      indipendentemente da questo flag, e --no-per si limitava a
                      spegnere la correzione IS lato loss (src/agents/dqn_agent.py)
@@ -272,7 +271,7 @@ class ReplayBuffer:
             self.seq_priorities[(int(parts[0]), int(parts[1]))] = v
 
         self.max_priority = state.get("max_priority", 1.0)
-        # Bug corretto il 13/9/2026: beta (anneal IS del PER) non veniva salvato,
+        # Bug corretto: beta (anneal IS del PER) non veniva salvato,
         # quindi ripartiva sempre da beta_start dopo un --resume invece di
         # continuare l'annealing da dove il training era stato interrotto.
         self.beta = state.get("beta", self.beta)

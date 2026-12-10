@@ -133,11 +133,10 @@ def parse_args():
                              "durante warm-up ed esplorazione ciclica) — cosi' il modello non vede "
                              "sempre la stessa identica sequenza di veicoli. Pensato per varianti "
                              "'sostanza-preservante' (stesso roadnet/densita', seed diverso).")
-    # [LIBSIGNAL ADDITION: Aggiunto CoLight alle scelte]
     # MetaSTGNN/MetaSTSONAR: seconda parte del progetto (GAT -> GCN/SONAR),
     # vedi descrizioni/descrizione_gcn_sonar.md.
     parser.add_argument("--model", default="MetaSTGAT",
-                        choices=["MetaSTGAT", "MetaSTGNN", "MetaSTSONAR", "STGAT", "FixedTime", "CoLight"],
+                        choices=["MetaSTGAT", "MetaSTGNN", "MetaSTSONAR", "STGAT", "FixedTime"],
                         help="Modello da allenare")
     parser.add_argument("--output", default="auto",
                         help="Directory di output per checkpoint e log. "
@@ -156,7 +155,7 @@ def parse_args():
                              "(es. results/run/checkpoints/checkpoint_ep0050.pt)")
 
     # ── Selezione finale del modello (config di validazione) ──────────────────
-    # FIX 15/9/2026: da una singola config a una lista (default: 3 varianti
+    # Nota: da una singola config a una lista (default: 3 varianti
     # "sostanza-preservante" della stessa config, seed diversi, mai viste in
     # training) -- un solo episodio su una sola config e' un test statistico
     # troppo debole per decidere quale checkpoint tenere (vedi
@@ -264,7 +263,7 @@ def parse_args():
                         help="Rimuove la Tanh finale dai meta-learner SMK/TMK")
     parser.add_argument("--no-phase-pressure-meta", action="store_true",
                         help="Rimuove la feature phase_pressure (N_PHASES dim) dal SMK "
-                             "(solo SMK, non TMK) aggiunta il 13/9/2026 (meta_v3, vedi "
+                             "(solo SMK, non TMK) aggiunta per l'esperimento meta_v3 (vedi "
                              "descrizioni/descrizione_stato_meta_reward.md), tornando alle dimensioni meta_v2 (SMK 18, "
                              "TMK 25 invariato). Serve SOLO per --resume di un checkpoint "
                              "allenato prima di meta_v3 (dimensione dei pesi diversa).")
@@ -485,7 +484,7 @@ def generate_comparison_plots(args, env, rl_agent, edge_index, logger):
     ax.grid(True, alpha=0.3)
 
     # Attesa massima (N/S e W/E) -- sostituisce il throughput su richiesta
-    # dell'utente (15/9/2026): stessa metrica di equita' direzionale usata
+    # dell'utente: stessa metrica di equita' direzionale usata
     # nei confronti finali (compare_models.py), vista evolvere in training.
     ax = axes[1]
     ax.plot(csv_episodes, csv_wait_ns, alpha=0.2, color="darkorange", linewidth=0.6)
@@ -582,7 +581,7 @@ def run_final_selection(args, final_model_path: str, best_model_path: str, devic
         shutil.copy(final_model_path, selected_path)
         return {"selected": "final_model", "reason": "no_best_model", "selected_path": selected_path}
 
-    # FIX 15/9/2026: --select-best-config e' ora una lista (default: 3
+    # Nota: --select-best-config e' ora una lista (default: 3
     # varianti seed della stessa config, vedi argparse sopra). final_model e
     # best_model vengono valutati su OGNI config della lista, il punteggio di
     # ciascun candidato e' la media tra tutte -- un solo episodio su una sola
@@ -751,7 +750,7 @@ def run_training(args):
     # ── Salva configurazione e iperparametri ──────────────────────────────────
     config_out = os.path.join(args.output, "training_config.json")
     save_data = vars(args).copy()
-    # Bug fissato il 16/9/2026: qui veniva sempre salvato DEFAULTS["buffer_size"]
+    # Bug fissato: qui veniva sempre salvato DEFAULTS["buffer_size"]
     # (4800), anche quando la dimensione REALE del buffer (calcolata piu' sotto,
     # subito prima di istanziare DQNAgent) e' 10_000 per --no-per (quindi per
     # ogni ablation "vanilla_buffer"/"paper" gia' allenato) o un valore
@@ -804,47 +803,37 @@ def run_training(args):
     total_episodes = args.episodes
 
     # ── Costruisci modello e agente ─────────────────────────────────────────
-    # [LIBSIGNAL ADDITION: Gestione specifica per l'agente CoLight]
-    if args.model == "CoLight":
-        from src.agents.colight_agent import CoLightWrapperAgent
-        agent = CoLightWrapperAgent(
-            n_intersections=env.n_intersections,
-            n_actions=env.action_space_n,
-            lr=args.lr,
-            device=device
-        )
-    else:
-        model = build_model(args, env)
+    model = build_model(args, env)
 
-        # Epsilon decay: raggiunge epsilon_end a eps_fraction degli episodi totali.
-        eps_decay = _eps_decay_for(args.episodes, DEFAULTS["eps_fraction"],
-                                    args.epsilon_start, args.epsilon_end)
+    # Epsilon decay: raggiunge epsilon_end a eps_fraction degli episodi totali.
+    eps_decay = _eps_decay_for(args.episodes, DEFAULTS["eps_fraction"],
+                                args.epsilon_start, args.epsilon_end)
 
-        # Dimensione buffer: paper usa 10k flat; il nostro avanzato usa 2400 seq
-        buffer_sz = args.buffer_size if args.buffer_size is not None else (
-            10_000 if args.no_per else DEFAULTS["buffer_size"]
-        )
-        agent = DQNAgent(
-            model=model,
-            n_intersections=env.n_intersections,
-            n_actions=env.action_space_n,
-            lr=args.lr,
-            gamma=args.gamma,
-            epsilon_start=args.epsilon_start,
-            epsilon_end=args.epsilon_end,
-            epsilon_decay=eps_decay,
-            buffer_size=buffer_sz,
-            batch_size=args.batch_size,
-            device=device,
-            # ── Ablation flags ──────────────────────────────────────────────
-            use_double_dqn=not args.no_double_dqn,
-            use_per=not args.no_per,
-            use_huber=not args.no_huber,
-            use_soft_update=not args.no_soft_update,
-            use_grad_clip=not args.no_grad_clip,
-            use_bptt=not args.no_bptt,
-            use_tanh_meta=not args.no_tanh_meta,
-        )
+    # Dimensione buffer: paper usa 10k flat; il nostro avanzato usa 2400 seq
+    buffer_sz = args.buffer_size if args.buffer_size is not None else (
+        10_000 if args.no_per else DEFAULTS["buffer_size"]
+    )
+    agent = DQNAgent(
+        model=model,
+        n_intersections=env.n_intersections,
+        n_actions=env.action_space_n,
+        lr=args.lr,
+        gamma=args.gamma,
+        epsilon_start=args.epsilon_start,
+        epsilon_end=args.epsilon_end,
+        epsilon_decay=eps_decay,
+        buffer_size=buffer_sz,
+        batch_size=args.batch_size,
+        device=device,
+        # ── Ablation flags ──────────────────────────────────────────────
+        use_double_dqn=not args.no_double_dqn,
+        use_per=not args.no_per,
+        use_huber=not args.no_huber,
+        use_soft_update=not args.no_soft_update,
+        use_grad_clip=not args.no_grad_clip,
+        use_bptt=not args.no_bptt,
+        use_tanh_meta=not args.no_tanh_meta,
+    )
 
     # ── Logger ─────────────────────────────────────────────────────────────
     run_name = f"{args.model}_{os.path.basename(args.config[0]).replace('.json', '')}"
@@ -993,7 +982,7 @@ def run_training(args):
         fairness = env.get_direction_fairness_stats()
 
         # ── Salva il best model ────────────────────────────────────────────
-        # FIX 15/9/2026: criterio spostato dal TT grezzo del singolo episodio
+        # Nota: criterio spostato dal TT grezzo del singolo episodio
         # alla media mobile degli ultimi 10 (stessa convenzione del paper:
         # "the average value of the last ten tests"), gia' calcolata da
         # RunningMetrics e usata altrove solo per il log a schermo. Un minimo
@@ -1035,8 +1024,8 @@ def run_training(args):
 
         # (Rimossa qui la vecchia copia "live" del replay nel frontend CityFlow:
         # durante il training saveReplay e' sempre False, quindi CityFlow non
-        # scrive mai quei file — il blocco non ha mai fatto nulla, vedi
-        # analisi_bug.md #7. Per ispezionare un replay vero usare scripts/test.py
+        # scrive mai quei file e il blocco non ha mai fatto nulla.
+        # Per ispezionare un replay vero usare scripts/test.py
         # o scripts/inspect_replay.py con saveReplay attivo.)
 
         # ETA: media mobile del tempo per episodio × episodi rimanenti
@@ -1061,7 +1050,7 @@ def run_training(args):
         )
 
         # ── Episodio Random Periodico ──────────────────────────────────────
-        # Valutato l'11-12/9/2026 un blocco condizionato a epsilon>epsilon_end (l'idea:
+        # Valutato un blocco condizionato a epsilon>epsilon_end (l'idea:
         # dopo che epsilon raggiunge il floor, un episodio interamente casuale inserisce
         # nel ReplayBuffer transizioni fuori distribuzione con max_priority, quindi il PER
         # le ricampiona subito prima di sapere se sono informative). Il segnale sulla loss

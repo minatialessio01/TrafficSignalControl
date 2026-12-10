@@ -6,9 +6,9 @@ meccanismo spaziale di MetaSTGAT (GAT) con una GCN (`MetaSTGNN`) e con SONAR
 le decisioni prese sui punti aperti (D1-D6), e cosa e' stato verificato prima
 di lasciarlo a disposizione per il training vero (il piano originale che ha
 guidato queste scelte, `istruzioni seconda parte.md`, e' stato rimosso
-l'1/10/2026 una volta implementato: tutto cio' che serve e' qui).
+una volta implementato: tutto cio' che serve e' qui).
 
-> **Stato (13/9/2026)**: codice scritto, verificato con test di forma/
+> **Stato attuale**: codice scritto, verificato con test di forma/
 > parametri/gradienti e uno smoke test end-to-end (3 episodi, tutte e 5 le
 > varianti). **Nessun training completo e' stato ancora lanciato** su questi
 > modelli: la sezione "Prossimi passi" in fondo elenca cosa manca prima di
@@ -28,7 +28,7 @@ direttamente, sono:
   (`src/agents/replay_buffer.py`): `sample_sequences()` campionava sempre
   per priorita' TD indipendentemente dal flag; `--no-per` si limitava a
   spegnere la correzione IS lato loss, non il campionamento a monte. I
-  preset `paper` e `replay_stability` non riproducevano quindi davvero un
+  preset `paper` e `vanilla_buffer` non riproducevano quindi davvero un
   buffer piatto/uniforme come documentato. Corretto: il buffer ora accetta
   `use_per` e campiona uniformemente quando disattivato.
 - **`use_vision_cutoff=False` non raggiungeva `_get_outgoing_vehicles_count()`
@@ -49,12 +49,12 @@ direttamente, sono:
   la media di percentili invece del percentile sul pool in `test.py` con
   `--n-eval > 1`) sono stati corretti per correttezza generale ma non
   toccano risultati gia' generati (il primo perche' nessun modello
-  `paper`/`replay_stability` era ancora stato allenato fino in fondo al
+  `paper`/`vanilla_buffer` era ancora stato allenato fino in fondo al
   momento della correzione, gli altri perche' non attivati dall'uso reale
   fatto finora della pipeline).
 
-**Una scoperta inizialmente non corretta, poi risolta in via definitiva
-(12/9/2026)**: `MetaGATLayer` (`src/models/meta_gat.py`) non aggiungeva mai
+**Una scoperta inizialmente non corretta, poi risolta in via definitiva**:
+`MetaGATLayer` (`src/models/meta_gat.py`) non aggiungeva mai
 self-loop a `edge_index` — un nodo non riceveva mai il proprio stesso valore
 come input della propria uscita di attenzione, a differenza della
 formulazione originale di Velickovic et al. (2018), che include esplicitamente
@@ -90,7 +90,7 @@ motivi diversi: GAT ora lo vede (self-loop aggiunto, beneficio misurato),
 SONAR non lo vedra' mai tramite questo meccanismo (nullo per la sua stessa
 formula) — un'eventuale via per dargli comunque accesso al proprio stato
 passerebbe da un cambio della formula stessa, non da un self-loop, e resta
-fuori dallo scope di questa decisione. Aggiornamento (12/9/2026): la stessa
+fuori dallo scope di questa decisione. La stessa
 correzione e' stata poi estesa per coerenza a `StandardGATLayer`
 (`src/models/stgat.py`), che aveva la stessa lacuna strutturale -- nessun
 modello STGAT era mai stato allenato in questo progetto, quindi li' la
@@ -110,7 +110,7 @@ modifica non ha alcun costo di ri-addestramento.
 | `src/agents/dqn_agent.py` | **Modificato.** `is_meta` riconosce anche i due modelli nuovi (bug, §0) |
 | `scripts/train.py` | **Modificato.** `--model MetaSTGNN\|MetaSTSONAR`, `--num-layers`, `--sonar-recurrences`, `--sonar-step-size`, `--no-sonar-dissipation`, `--no-sonar-forcing` |
 | `scripts/test.py` | **Modificato.** Stessi flag di `train.py`, devono combaciare col checkpoint valutato |
-| `scripts/compare_spatial_mechanisms.py` | **Nuovo.** Registro separato (D5) per allenare/testare i 5-6 modelli del confronto GAT/GCN/SONAR |
+| `scripts/registry.py` | Registro unico dei modelli della tesi (D5), inclusi i 5-6 del confronto GAT/GCN/SONAR (in origine `compare_spatial_mechanisms.py`) |
 
 Tutto il resto dell'architettura (`DualStateEncoder`, `SpatialMetaKnowledgeLearner`,
 `TemporalMetaKnowledgeLearner`, `MetaLSTM`) e' condiviso e invariato nelle tre
@@ -208,8 +208,8 @@ impliciti e che sono stati adottati qui:
   stabilita' non esplicitato nel paper (nel repo ufficiale l'attivazione e'
   configurabile, default `tanh`).
 
-`n_recurrences` di default 2 (raccomandazione D1, §5); `scripts/
-compare_spatial_mechanisms.py` include anche `metastsonar_l4` (L=4) come
+`n_recurrences` di default 2 (raccomandazione D1, §5); il registro
+(`scripts/registry.py`) include anche `metastsonar_l4` (L=4) come
 variante opzionale.
 
 ---
@@ -222,7 +222,7 @@ variante opzionale.
 | D2 | Persistenza di $V$ tra gli step | **Nessuna persistenza**: $V^0$ ricalcolato da zero a ogni chiamata. Piu' semplice, non invasivo sulla firma di `forward()`/`DQNAgent`. Possibile lavoro futuro. |
 | D3 | Profondita' del "meta" in SONAR | **Solo la resistenza** e' meta-condizionata; dissipazione e forcing restano MLP fisse. Se in fase di training SONAR non impara nulla di interessante, la prima cosa da provare e' meta-condizionare anche questi due termini (stesso pattern `MetaDense`), prima di concludere che il meccanismo non funziona per il traffico. |
 | D4 | Budget di parametri | **Non ancora deciso**: i modelli sono stati implementati a `hidden_dim` uguale (64), non a conteggio di parametri pareggiato. Conteggio effettivo misurato (griglia 4x4, $N=16$): vedi tabella sotto. **Da decidere prima di generare le tabelle comparative definitive** (vedi "Prossimi passi"). |
-| D5 | Quali modelli confrontare | **Registro separato** (`scripts/compare_spatial_mechanisms.py`), tutti allenati con preset `pro`, nessuna combinazione con gli altri preset di ablation. 5 modelli di default (MetaSTGAT-2L, MetaSTGNN-1L/2L, MetaSTSONAR-L2), MetaSTGAT-1L e' il `metastgat_pro_0.5` gia' allenato nella prima parte (non riallenato), MetaSTSONAR-L4 incluso solo con `--include-sonar-l4`. |
+| D5 | Quali modelli confrontare | **Registro separato** (in origine `compare_spatial_mechanisms.py`, ora confluito in `scripts/registry.py`), tutti allenati con preset `pro`, nessuna combinazione con gli altri preset di ablation. 5 modelli di default (MetaSTGAT-2L, MetaSTGNN-1L/2L, MetaSTSONAR-L2), MetaSTGAT-1L e' il `metastgat_pro_0.5` gia' allenato nella prima parte (non riallenato), MetaSTSONAR-L4 incluso solo con `--include-sonar-l4`. |
 | D6 | Stacking a 2 layer: CST, CS o entrambi | **Entrambi** (per GAT e per GCN, in modo coerente tra le due famiglie): isola la domanda "la profondita' del meccanismo spaziale nel suo complesso aiuta?" a livello di confronto principale. "Solo CST"/"solo CS" restano una possibile ablation di follow-up, non implementata qui. |
 
 **Conteggio parametri misurato** (griglia 4x4, $N=16$, $d_1=64$, verificato
@@ -248,7 +248,7 @@ che chi decide D4 deve tenere presente.
 
 ## 6. Verifica prima del training
 
-Eseguita il 13/9/2026, prima di lanciare qualunque training lungo:
+Eseguita prima di lanciare qualunque training lungo:
 
 1. **Test di forma**: tutti e 6 le combinazioni (GAT 1L/2L, GCN 1L/2L, SONAR
    L2/L4) producono `q_values:(16,8)`, `h:(16,64)`, `c:(16,64)` con tensori
@@ -280,11 +280,11 @@ profondita' diverse richiede
 risultati di training completo, non disponibili al momento della stesura di
 questo documento.
 
-**Ri-verificato il 13/9/2026** dopo la revisione delle feature meta (SMK
+**Ri-verificato** dopo la revisione delle feature meta (SMK
 18→26, TMK invariato a 25 — vedi `descrizione_stato_meta_reward.md` §7):
 MetaSTGNN (1L/2L) e MetaSTSONAR (L=2/4) costruiti e forward+backward testati
 con le nuove dimensioni, nessuna modifica di codice necessaria — sia
-`train.py::build_model` sia `compare_spatial_mechanisms.py` (che richiama le
+`train.py::build_model` sia lo script di confronto originale (che richiamava le
 funzioni di `train.py`) leggono `env.spatial_meta_dim`/`env.temporal_meta_dim`
 dinamicamente, la stessa proprietà usata da MetaSTGAT. Verificato anche,
 empiricamente (non solo per ragionamento): il self-loop mancante in
@@ -299,50 +299,42 @@ mai nulla al calcolo, indipendentemente da come è pesato.
 
 ## 7. Come allenare i modelli di questo confronto
 
+Lo script dedicato usato in origine (`compare_spatial_mechanisms.py`) e' stato
+sostituito dal registro unico in `scripts/registry.py`, che contiene i flag
+esatti di ogni modello della tesi. Da `run.sh` (o `run.ps1` su Windows):
+
 ```bash
-# Un solo modello (debug)
-python scripts/compare_spatial_mechanisms.py --model metastgnn_1l
+# Un solo modello
+./run.sh train metastgcn_1l
 
-# I 5 modelli principali (MetaSTGAT-1L/Pro e' gia' allenato, non ripetuto)
-python scripts/compare_spatial_mechanisms.py --models all
+# Tutto lo studio GAT/GCN/SONAR (stesso preset pro, stessi config di training)
+./run.sh train study3
 
-# Includendo anche il secondo valore di L per SONAR (6 modelli)
-python scripts/compare_spatial_mechanisms.py --models all --include-sonar-l4
+# Grafici comparativi sui modelli gia' valutati in outputs/
+./run.sh evaluate study3
 ```
 
 Ogni modello e' allenato sulle stesse 3 varianti di training e con lo stesso
-preset `pro` usato per `metastgat_pro_0.5`, poi testato sulle stesse 10
-configurazioni (3 training + 7 generalizzazione) usate per ogni altro modello
-di questo progetto. I grafici comparativi si generano con lo script gia'
-esistente:
-
-```bash
-python scripts/compare_models.py --model-ids metastgat_pro_0.5 metastgnn_1l metastgat_2l metastgnn_2l metastsonar_l2
-```
-
-(`metastgat_2l`, non `metastgat_pro_0.5`, e' l'output di
-`compare_spatial_mechanisms.py` per la variante a 2 layer — nomi scelti per
-restare corti nelle legende dei grafici, vedi `MODEL_COLORS` in
-`compare_models.py` se si vuole assegnare loro un colore fisso invece del
-fallback automatico.)
+preset `pro` di `metastgat_pro`, poi testato sulle stesse 38 configurazioni
+(3 training + 7 di generalizzazione x 5 seed) usate per ogni altro modello.
 
 ---
 
-## 8. Prossimi passi (non ancora fatti)
+## 8. Prossimi passi (stato al momento della stesura, poi completati nella tesi)
 
 - **Decidere D4** (budget di parametri: uguale `hidden_dim` o conteggio
   pareggiato) prima di lanciare il training definitivo — la tabella di §5
   mostra che le 4 famiglie non sono a parita' di parametri con le impostazioni
   di default.
 - **Lanciare il training completo** dei 5 (o 6) modelli via
-  `scripts/compare_spatial_mechanisms.py` — non incluso in questa
+  lo script di confronto dedicato — non incluso in questa
   implementazione, solo smoke-testato.
 - **Verificare la generalizzazione 5x5/6x6** (punto 5 di `istruzioni seconda
   parte.md` §6): confrontare il degrado *relativo* (non solo assoluto) tra
   varianti a profondita' diversa, dato il rischio di disallineamento
   treno/test descritto in D1.
-- ~~Decidere se correggere il bug dei self-loop mancanti in Meta-GAT~~ **Deciso
-  (12/9/2026)**: applicata in via permanente in `src/models/metastgat.py`
+- ~~Decidere se correggere il bug dei self-loop mancanti in Meta-GAT~~ **Deciso**:
+  applicata in via permanente in `src/models/metastgat.py`
   dopo l'esperimento controllato (§0) — miglioramento consistente del 9.5%/
   18.4% di TT medio (alpha=0.2/0.0), identico in proporzione su training e
   generalizzazione. **Conseguenza da gestire**: ogni modello MetaSTGAT nella

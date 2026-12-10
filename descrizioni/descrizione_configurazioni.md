@@ -2,9 +2,9 @@
 
 Questo documento descrive lo scopo dei file presenti nelle cartelle `configs/` e `data/`, analizzandone la struttura attuale e la **nomenclatura standardizzata** applicata per renderli uniformi e facilmente comprensibili.
 
-> **Revisione del 2026-09-10**: l'intero set di dati precedente è stato cancellato e rigenerato da zero, per introdurre (a) reti calibrate per l'onda verde e (b) un unico flusso di training "giornata lavorativa" al posto del curriculum a due stage. Vedi §4 per i dettagli.
+> **Revisione**: l'intero set di dati precedente è stato cancellato e rigenerato da zero, per introdurre (a) reti calibrate per l'onda verde e (b) un unico flusso di training "giornata lavorativa" al posto del curriculum a due stage. Vedi §4 per i dettagli.
 >
-> **Revisione del 2026-09-12 (generalizzazione)**: due aggiunte per evitare che i modelli imparino ad ottimizzare una singola sequenza fissa di veicoli invece di una vera politica di controllo. Vedi §4bis:
+> **Revisione (generalizzazione)**: due aggiunte per evitare che i modelli imparino ad ottimizzare una singola sequenza fissa di veicoli invece di una vera politica di controllo. Vedi §4bis:
 > 1. **3 varianti seed della config di training** (`flow_4x4_train1.json`/`train2.json`/`train3.json`), cicilate un episodio alla volta da `train.py` — stessa densità/forma, percorsi e istanti di spawn diversi.
 > 2. **Un'arteria Est-Ovest più trafficata** aggiunta a training, validazione e test — verificato che senza intervento il traffico è quasi uniforme (±10% tra le righe), quindi non emergeva da solo. Serve a testare se il termine anti-starvation del reward custom dà ai modelli RL un vantaggio che MaxPressure (nessuna garanzia di equità, solo di throughput) non ha. Riga fissa (1) per validazione/test; **variabile (1/2/0) tra le 3 varianti di training**, per non rischiare che il modello impari a riconoscere la posizione fisica dell'arteria invece di reagire alla pressione osservata.
 
@@ -65,7 +65,7 @@ Ogni file JSON accoppia in modo inequivocabile un roadnet a un flow e definisce 
 | `config_6x6_100m_11.5k_flat.json` | 11870 | 1800s | Generalizzazione topologica (6x6), arteria riga 1 |
 | `config_6x6_100m_11.5k_peak.json` | 12403 | 1800s | Generalizzazione topologica (6x6), 3 fasi, arteria riga 1 |
 
-> **Revisione del 2026-09-11**: i target veicoli di 5x5 e 6x6 sono stati **abbassati** rispetto alla versione precedente (10529/10849 → 9921/10213 per 5x5; 16459/17000 → 11923/12452 per 6x6). Il ragionamento originale ("in una griglia più grande la quota di bordo è minore, quindi serve più densità per uno stress comparabile") si è rivelato **sbagliato in pratica**: verificando con MaxPressure (`scripts/inspect_replay.py --policy maxpressure`), il 6x6 a 16459 veicoli riusciva a far arrivare solo il 63% dei veicoli target (throughput 78.8% di un già ridotto 80.2% di veicoli effettivamente spawnati) — congestione reale, non solo un controllore imperfetto. La stessa densità/incrocio del 4x4 (395 veicoli/incrocio su 1800s, quella di `config_4x4_100m_6k_flat`, validata: MaxPressure la gestisce quasi senza perdite) applicata a 5x5 la rende sana (throughput ~91-92%), ma il 6x6 ha richiesto un ulteriore taglio (a ~330 veicoli/incrocio) prima di arrivare a un throughput comparabile (~88-91%). Conclusione pratica: **le griglie più grandi non assorbono meglio il traffico a parità di densità per incrocio — ne assorbono peggio**, verosimilmente perché la congestione si accumula lungo percorsi che attraversano più incroci in sequenza. Numeri finali validati via MaxPressure:
+> **Revisione**: i target veicoli di 5x5 e 6x6 sono stati **abbassati** rispetto alla versione precedente (10529/10849 → 9921/10213 per 5x5; 16459/17000 → 11923/12452 per 6x6). Il ragionamento originale ("in una griglia più grande la quota di bordo è minore, quindi serve più densità per uno stress comparabile") si è rivelato **sbagliato in pratica**: verificando con MaxPressure (`scripts/inspect_replay.py --policy maxpressure`), il 6x6 a 16459 veicoli riusciva a far arrivare solo il 63% dei veicoli target (throughput 78.8% di un già ridotto 80.2% di veicoli effettivamente spawnati) — congestione reale, non solo un controllore imperfetto. La stessa densità/incrocio del 4x4 (395 veicoli/incrocio su 1800s, quella di `config_4x4_100m_6k_flat`, validata: MaxPressure la gestisce quasi senza perdite) applicata a 5x5 la rende sana (throughput ~91-92%), ma il 6x6 ha richiesto un ulteriore taglio (a ~330 veicoli/incrocio) prima di arrivare a un throughput comparabile (~88-91%). Conclusione pratica: **le griglie più grandi non assorbono meglio il traffico a parità di densità per incrocio — ne assorbono peggio**, verosimilmente perché la congestione si accumula lungo percorsi che attraversano più incroci in sequenza. Numeri finali validati via MaxPressure:
 
 | Config | Veicoli/incrocio (1800s) | Throughput MaxPressure (arrivati/target) |
 |---|---|---|
@@ -79,17 +79,17 @@ Ogni file JSON accoppia in modo inequivocabile un roadnet a un flow e definisce 
 
 Il vecchio curriculum a due stage (`--config-b`/`--episodes-b` in `train.py`, Stage A su un flow flat poi Stage B su un flow peak) è stato **rimosso**: `train.py` non alterna più due config *diverse per densità* a metà training. `flow_4x4_train1.json` contiene già la variabilità intra-episodio (basso→picco→alto→picco→basso) che il vecchio curriculum a due config approssimava in modo più grezzo. I titoli dei grafici (`training_curves.png`) mostrano di conseguenza solo il/i nome/i della config di training, senza più menzionare "Stage A"/"Stage B".
 
-Dal 2026-09-12, `--config` accetta comunque più file (vedi §4bis) — ma a differenza del vecchio curriculum, le varianti sono **sostanza-preservante** (stesso profilo di densità, seed diverso) e si cicla tra loro un episodio alla volta per tutta la durata del training, non uno switch singolo a metà.
+Ora `--config` accetta comunque più file (vedi §4bis) — ma a differenza del vecchio curriculum, le varianti sono **sostanza-preservante** (stesso profilo di densità, seed diverso) e si cicla tra loro un episodio alla volta per tutta la durata del training, non uno switch singolo a metà.
 
 ### Suddivisione train / validation / test
 
 | Ruolo | Config | Uso |
 |---|---|---|
 | **Train** | `config_4x4_100m_train1.json` + `train2.json` + `train3.json` | 3 varianti su cui si allena, ciclate un episodio alla volta (`train.py --config`, vedi §4bis) |
-| **Validation** | `config_4x4_100m_6k_flat.json` + `...flat2.json` + `...flat3.json` | Usate a fine training per scegliere tra `final_model.pth` e `best_model.pt` (`train.py --select-best-config`, ora una lista di 3 di default — vedi nota 15/9/2026 sotto e `descrizione_scripts.md`) |
+| **Validation** | `config_4x4_100m_6k_flat.json` + `...flat2.json` + `...flat3.json` | Usate a fine training per scegliere tra `final_model.pth` e `best_model.pt` (`train.py --select-best-config`, ora una lista di 3 di default — vedi nota sotto e `descrizione_scripts.md`) |
 | **Test** | tutte le altre 7 config (`config_4x4_100m_6k_peak`, `config_4x4_200m_6k_flat/peak`, `config_5x5_100m_9.4k_flat/peak`, `config_6x6_100m_11.5k_flat/peak`) | Solo valutazione di generalizzazione (`main.py --test-configs`), mai viste in training o selezione |
 
-> **Aggiunta del 15/9/2026**: generate 2 varianti seed aggiuntive della config
+> **Varianti seed aggiuntive per la validazione**: generate 2 varianti seed aggiuntive della config
 > di validazione, `config_4x4_100m_6k_flat2.json` (seed 52, 6239 veicoli) e
 > `config_4x4_100m_6k_flat3.json` (seed 62, 6308 veicoli) — stessa
 > densità/topologia/arteria dell'originale (seed 42, 6361 veicoli), stessa
@@ -111,9 +111,9 @@ Dal 2026-09-12, `--config` accetta comunque più file (vedi §4bis) — ma a dif
 
 ## 4. Il flusso "giornata lavorativa" (`flow_4x4_train1.json`)
 
-> **Revisione del 2026-09-11 (durata)**: durata riportata da 3600s a 1800s e picco serale ammorbidito, dopo aver osservato che il gap di travel time rispetto a MaxPressure raddoppiava sulla config di training (non stazionaria) rispetto alla config di validazione (stazionaria).
+> **Revisione (durata)**: durata riportata da 3600s a 1800s e picco serale ammorbidito, dopo aver osservato che il gap di travel time rispetto a MaxPressure raddoppiava sulla config di training (non stazionaria) rispetto alla config di validazione (stazionaria).
 >
-> **Revisione del 2026-09-11 (densità)**: guardando il replay, anche MaxPressure non riusciva a smaltire il traffico durante la fascia "flat alto" — segno che i veicoli erano troppi in assoluto, non solo troppo concentrati nel picco. Rate ricalibrati usando come riferimento la densità sostenuta validata di `config_4x4_100m_6k_flat` (395 veicoli/incrocio su 1800s = 3.5 veicoli/secondo costanti, MaxPressure la gestisce quasi senza perdite): la fascia "alto" (quella più lunga, 525s) ora non supera mai questo ritmo, invece di superarlo del ~80%. Totale sceso da 7119 a 4621 veicoli. Vedi `confronto/` per il confronto diretto pro vs MaxPressure.
+> **Revisione (densità)**: guardando il replay, anche MaxPressure non riusciva a smaltire il traffico durante la fascia "flat alto" — segno che i veicoli erano troppi in assoluto, non solo troppo concentrati nel picco. Rate ricalibrati usando come riferimento la densità sostenuta validata di `config_4x4_100m_6k_flat` (395 veicoli/incrocio su 1800s = 3.5 veicoli/secondo costanti, MaxPressure la gestisce quasi senza perdite): la fascia "alto" (quella più lunga, 525s) ora non supera mai questo ritmo, invece di superarlo del ~80%. Totale sceso da 7119 a 4621 veicoli. Vedi `confronto/` per il confronto diretto pro vs MaxPressure.
 
 Mappa una giornata lavorativa di 24h su 1800 secondi di simulazione (75s = 1h simulata) in 5 fasce a durata e intensità diverse. Ogni intensità è un "rate" espresso in veicoli equivalenti per 1800s (stessa unità delle altre config, cioè un ritmo: rate/1800 = veicoli/secondo se sostenuto per l'intera fascia), convertito in veicoli assoluti in base alla durata reale della fascia. Le durate/orari sono hardcoded in `make_flow()` (frazioni di `duration`); i 4 rate sono parametrizzabili via `--rate-basso`/`--rate-peak-basso`/`--rate-alto`/`--rate-peak-alto`:
 
@@ -135,7 +135,7 @@ Totale: **4621 veicoli** effettivi su 1800s (in precedenza 7119, e ancora prima 
 
 ## 4bis. Generalizzazione: 3 varianti di training e arteria Est-Ovest
 
-Due aggiunte del 2026-09-12, motivate da un rischio concreto di overfitting metodologico: CityFlow è deterministico dato lo stesso flow+seed, e `make_flow()` usava sempre `seed=42` — un modello vedeva quindi la sequenza *esatta* di veicoli (stessi istanti di spawn, stessi percorsi) a ogni episodio di training, potendo in teoria "imparare" quella sequenza specifica invece di una vera politica di controllo generalizzabile.
+Due aggiunte, motivate da un rischio concreto di overfitting metodologico: CityFlow è deterministico dato lo stesso flow+seed, e `make_flow()` usava sempre `seed=42` — un modello vedeva quindi la sequenza *esatta* di veicoli (stessi istanti di spawn, stessi percorsi) a ogni episodio di training, potendo in teoria "imparare" quella sequenza specifica invece di una vera politica di controllo generalizzabile.
 
 ### 3 varianti seed (solo training)
 
@@ -213,4 +213,4 @@ python scripts/generate_synthetic_data.py --grid 4x4 --road-length 107 --road-le
 
 ## 6. Cartella `analisi_configurazioni2/` (verifica, non permanente)
 
-Cartella di controllo qualità: contiene, per ognuna delle 9 config sopra, una sotto-cartella con un replay generato da **MaxPressure** (`scripts/inspect_replay.py --policy maxpressure`, nessun training/checkpoint richiesto) più un riepilogo numerico (travel time, throughput). Usare MaxPressure invece di una politica casuale dà un segnale più onesto: è un controllore reale seppur semplice, quindi il suo throughput riflette quanto la rete regge il traffico assegnato, non solo quanto è inefficiente il controllore. Serve a ispezionare visivamente/numericamente se le quantità di veicoli scelte sono ragionevoli per ciascuna topologia — è stata proprio questa verifica (guardando i replay) a far scoprire il 2026-09-11 che le densità di 5x5/6x6 e della config di training erano eccessive (vedi le note di revisione sopra). Rigenerata dopo ogni cambio di densità delle config. Non fa parte della pipeline di training/test regolare (`scripts/inspect_replay.py` supporta anche `--policy random` per uno stress-test più estremo, se serve).
+Cartella di controllo qualità: contiene, per ognuna delle 9 config sopra, una sotto-cartella con un replay generato da **MaxPressure** (`scripts/inspect_replay.py --policy maxpressure`, nessun training/checkpoint richiesto) più un riepilogo numerico (travel time, throughput). Usare MaxPressure invece di una politica casuale dà un segnale più onesto: è un controllore reale seppur semplice, quindi il suo throughput riflette quanto la rete regge il traffico assegnato, non solo quanto è inefficiente il controllore. Serve a ispezionare visivamente/numericamente se le quantità di veicoli scelte sono ragionevoli per ciascuna topologia — è stata proprio questa verifica (guardando i replay) a far scoprire che le densità di 5x5/6x6 e della config di training erano eccessive (vedi le note di revisione sopra). Rigenerata dopo ogni cambio di densità delle config. Non fa parte della pipeline di training/test regolare (`scripts/inspect_replay.py` supporta anche `--policy random` per uno stress-test più estremo, se serve).

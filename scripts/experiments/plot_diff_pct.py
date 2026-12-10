@@ -1,10 +1,11 @@
 """
 Grafici a barre divergenti: variazione percentuale di TT medio e TT massimo
 rispetto a MaxPressure (riferimento a 0%), calcolata per singola
-configurazione (e seed, in test) e poi mediata -- stesso metodo dei numeri
-già discussi in chat, non media-poi-percentuale.
+configurazione (e seed, in test) e poi mediata -- non media-poi-percentuale
+(i due ordini di operazioni non sono equivalenti perche' la percentuale e'
+una funzione non lineare della media).
 
-18/9/2026: aggiunto Fixed-Time a ogni confronto (prima riga, sopra Pro),
+Fixed-Time e' incluso in ogni confronto (prima riga, sopra Pro),
 e nell'etichetta dell'asse x il range assoluto (min-max in secondi) dei
 valori grezzi di MaxPressure su quelle stesse config/seed, cosi' si vede a
 colpo d'occhio che uno stesso scarto percentuale vale molti piu' secondi in

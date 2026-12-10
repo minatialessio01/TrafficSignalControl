@@ -114,7 +114,7 @@ class MetaGCNLayer(nn.Module):
 
         out = torch.zeros(N, self.hidden_dim, device=value.device, dtype=value.dtype)
         out.scatter_add_(0, dst.unsqueeze(-1).expand_as(weighted), weighted)
-        # FIX 15/9/2026: il bias va sommato UNA VOLTA per nodo dopo
+        # Il bias va sommato UNA VOLTA per nodo dopo
         # l'aggregazione, non una volta per arco prima dello scatter_add.
         # Prima di questo fix, "+ b[dst]" stava dentro "weighted" (sommato
         # per ogni arco in ingresso), quindi il contributo del bias veniva
