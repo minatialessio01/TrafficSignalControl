@@ -1,0 +1,6 @@
+# Python dependencies besides PyTorch and CityFlow, which the Dockerfile
+# installs separately (torch from the CPU wheel index, CityFlow from source).
+numpy==2.2.6
+pandas==2.3.3
+matplotlib==3.10.9
+seaborn==0.13.2

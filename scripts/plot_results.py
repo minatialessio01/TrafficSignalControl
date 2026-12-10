@@ -1,6 +1,6 @@
 """
 Generazione automatica di grafici e tabelle per i risultati dell'esperimento.
-Crea i grafici richiesti per la tesi a partire dai log salvati in `results/`.
+Crea i grafici richiesti per la tesi a partire dai log salvati in `outputs/` (o in `results/` con --results-dir).
 """
 
 import argparse
@@ -22,29 +22,21 @@ except ImportError:
     sys.exit(1)
 
 
-# Colori coerenti per modello
-# Palette categorica validata (CVD-safe, ordine fisso): stesso ordine di MODEL_REGISTRY
-# in scripts/main.py, cosi' un modello ha sempre lo stesso colore in ogni grafico.
-MODEL_COLORS = {
-    "metastgat_pro":             "#2a78d6",  # blue
-    "metastgat_paper":           "#eb6834",  # orange
-    "ablation_environment":      "#1baf7a",  # aqua
-    "ablation_temporal":         "#eda100",  # yellow
-    "ablation_single_dqn":       "#e87ba4",  # magenta
-    "ablation_vanilla_buffer":   "#008300",  # green
-    "fixedtime":                 "#4a3aa7",  # violet
-    "maxpressure":               "#e34948",  # red
-}
+# Colori per modello: stessa mappa di compare_models.py, cosi' un modello ha
+# sempre lo stesso colore in ogni grafico.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from compare_models import MODEL_COLORS  # noqa: E402
+
 
 # Modelli da mostrare sempre nei grafici comparativi primari (es. barre 4 modelli)
-MAIN_MODELS = ["metastgat_pro", "metastgat_paper", "fixedtime", "maxpressure"]
+MAIN_MODELS = ["metastgat_pro", "ablation_paper", "fixedtime", "maxpressure"]
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Plotting risultati Tesi")
-    parser.add_argument("--results-dir", default="results",
-                        help="Directory contenente i risultati (es. results/)")
-    parser.add_argument("--plots-dir", default="results/plots",
+    parser.add_argument("--results-dir", default="outputs",
+                        help="Directory contenente i risultati (default: outputs/, dove scrive main.py)")
+    parser.add_argument("--plots-dir", default="outputs/plots",
                         help="Directory di output per grafici e tabelle")
     return parser.parse_args()
 
@@ -74,8 +66,7 @@ def load_training_configs(results_dir):
 def load_test_summaries(results_dir):
     """Restituisce dict {config_basename: {model_id: summary_dict}}
 
-    Dal riordino del 12/9/2026 (vedi results/REORGANIZATION.md) i
-    test_summary_*.json vivono in <model_dir>/test_summaries/; si cercano li'
+    I test_summary_*.json vivono in <model_dir>/test_summaries/; si cercano li'
     e, per compatibilita' con una cartella modello testata di fresco (test.py
     scrive ancora piatto in model_dir/) o non ancora riordinata, anche
     direttamente in model_dir/.
@@ -101,8 +92,7 @@ def load_test_summaries(results_dir):
 def load_test_episodes(results_dir):
     """Restituisce dict {model_id: {config_basename: DataFrame}}
 
-    Dal riordino del 12/9/2026 (vedi results/REORGANIZATION.md) i
-    test_<config>.csv vivono in <model_dir>/test_csv/; si cercano li' e,
+    I test_<config>.csv vivono in <model_dir>/test_csv/; si cercano li' e,
     per compatibilita' con una cartella non ancora riordinata, anche
     direttamente in model_dir/.
     """
@@ -345,7 +335,7 @@ def generate_tables(test_summaries, plots_dir):
 
     def sort_key(m):
         if m == "metastgat_pro": return 0
-        if m == "metastgat_paper": return 1
+        if m == "ablation_paper": return 1
         if m.startswith("ablation_"): return 2
         if m == "fixedtime": return 8
         if m == "maxpressure": return 9

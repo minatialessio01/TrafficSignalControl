@@ -24,8 +24,14 @@ CityFlow/frontend/replay.txt
 confronto/
 analisi_configurazioni*/
 scratch_out/
+replay_onda_verde_4x4/
 
 # Materiale non di codice: tesi (LaTeX, PDF) e materiale di scrittura
 # (paper, figure, template) restano solo locali, non su GitHub
 tesi/
 Materiale per la scrittura della tesi/
+
+# Output di run.sh / scripts/main.py (training, valutazioni, demo) e pesi
+# scaricati dalla release: rigenerabili, non versionati
+outputs/
+models/

@@ -14,13 +14,14 @@ nessun problema di scale diverse su uno stesso asse):
 
 Vedi descrizioni/descrizione_metriche.md per la definizione precisa di ogni metrica.
 
-Uso:
-    python scripts/compare_models.py
-    python scripts/compare_models.py --model-ids metastgat_pro metastgat_pro_0.2 maxpressure
+Uso (lo chiama anche `main.py evaluate` quando si valutano piu' modelli):
+    python scripts/compare_models.py --results-dir outputs \\
+        --model-ids metastgat_pro maxpressure fixedtime
 
-Richiede che results/<model_id>/test_summary_<config>.json esista gia' (prodotto da
-scripts/test.py) per ogni combinazione modello/config che si vuole confrontare -- le
-combinazioni mancanti vengono saltate con un avviso, non fanno fallire lo script.
+Richiede che <results-dir>/<model_id>/test_summaries/test_summary_<config>.json
+esista gia' (prodotto da scripts/test.py) per ogni combinazione modello/config che
+si vuole confrontare -- le combinazioni mancanti vengono saltate con un avviso, non
+fanno fallire lo script.
 """
 
 import argparse
@@ -29,6 +30,9 @@ import os
 import sys
 
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from registry import MODEL_REGISTRY  # noqa: E402
 
 try:
     import matplotlib
@@ -39,118 +43,34 @@ except ImportError:
     sys.exit(1)
 
 
-# Palette per modello (coerente con plot_results.MODEL_COLORS dove i model_id
-# coincidono; estesa per le varianti che non esistevano ancora li', es. sweep su
-# alpha). Fallback per model_id non elencati: ciclo di colori CVD-safe di riserva.
-#
-# Scelta delle tinte (12/9/2026): validata con lo script della skill "dataviz"
-# (scripts/validate_palette.py, checks CVD/contrasto/OKLCH su OKLab) sui gruppi
-# di modelli che realisticamente compaiono INSIEME in uno stesso grafico (non
-# sulle 12+ tinte tutte insieme: oltre 3-4 serie contemporanee nessun ordine
-# di tinte supera il check "all-pairs", limite intrinseco documentato dalla
-# skill stessa) -- i gruppi verificati con --pairs all (il piu' severo, perche'
-# le barre sono riordinate per TT ad ogni config: due modelli qualsiasi
-# possono finire adiacenti, quindi "adiacente nell'ordine dato" non basta):
-#   - "main" (pro_0.5, pro_0.2, maxpressure, fixedtime, paper): PASS
-#   - self-loop (pro_0.2, *_self_loop, maxpressure): PASS
-#   - ablation study (paper, pro_0.5, le 4 ablation): PASS
-# Residuo noto, non risolvibile senza sacrificare uno di questi tre gruppi:
-# pro_0.2 (viola) e fixedtime (violetto) restano moderatamente vicini se
-# comparissero insieme in un futuro grafico non ancora esistente oggi --
-# mitigato dalle etichette numeriche sempre presenti sopra ogni barra e dalla
-# legenda testuale (la "relief rule" della skill per i casi di sola-tinta
-# insufficiente).
+# Palette per modello. Ogni FAMIGLIA (Pro/alpha, MetaSTGCN/layer,
+# MetaSTSONAR/L) ha una tinta base unica, con luminosita' crescente al
+# crescere del parametro; ablation e baseline hanno tinte indipendenti.
+# Validata con lo script della skill "dataviz" (CVD/contrasto su OKLab,
+# --pairs all) sulle combinazioni che compaiono insieme nei grafici dei tre
+# studi. Residuo noto: paper/temporal (arancio/oro, ΔE 8.2), mitigato dalle
+# etichette numeriche sopra ogni barra e dalla legenda testuale.
 MODEL_COLORS = {
-    # ── Redesign sistematico del 15/9/2026 ──────────────────────────────────
-    # Ogni FAMIGLIA di modelli (Pro/alpha, MetaSTGCN/layer, MetaSTSONAR/L) ha
-    # una tinta base unica, con luminosita'/saturazione che varia in base
-    # all'intensita' del parametro (alpha piu' alto o piu' layer/ricorrenze =
-    # tinta piu' scura/satura, "piu' forte"). I modelli che non fanno parte
-    # di un continuum (le 4 ablation, paper, maxpressure, fixedtime) hanno
-    # ciascuno una tinta distinta, non imparentata alle altre.
-    #
-    # Validato con scripts/validate_palette.py (skill "dataviz"), --pairs all,
-    # sulle ANCORE di ogni famiglia (la tinta di riferimento, tipicamente la
-    # piu' scura) per ciascuno dei 4 grafici in cui compaiono insieme, non su
-    # tutte le 15+ tinte del progetto in blocco (oltre le 4-5 tinte simultanee
-    # nessuna combinazione supera il check all-pairs, limite intrinseco
-    # documentato dalla skill stessa):
-    #   - Grafico "pro + maxpressure + fixedtime" (6 tinte): ancore PASS
-    #   - Grafico "pro + ablation + paper + maxpressure + fixedtime" (8 tinte):
-    #     PASS su tutto tranne paper/temporal (arancio/oro), ΔE normale 8.2 --
-    #     residuo noto, mitigato dalle etichette numeriche dirette sempre
-    #     presenti sopra ogni barra e dalla legenda testuale ("relief rule").
-    #   - Grafico "pro/gcn/sonar 1-2 layer + maxpressure + fixedtime" (5
-    #     ancore): PASS su tutti i check.
-    #   - Grafico "150 episodi" (4 tinte): PASS tranne pro/vanilla_buffer
-    #     (blu/ciano), ΔE normale 9.9 (appena sotto la soglia 15) -- stessa
-    #     mitigazione.
-    # Le sfumature chiare/scure DENTRO una stessa famiglia non sono validate
-    # una per una con lo stesso check "categoriale": sono una rampa sequenziale
-    # deliberata (stesso hue, luminosita' variabile), non un insieme di tinte
-    # indipendenti -- la skill stessa distingue i due usi (§color-formula.md).
-
-    # --- Famiglia Pro (MetaSTGAT 1 layer, sweep su alpha): blu ---
-    # 17/9/2026: "official" non ha piu' senso ora che soft-wait-scale e' lo
-    # standard per ogni modello di questo lavoro (non piu' un asse separato
-    # da un'alternativa "official" non riaddestrata): tolta la distinzione,
-    # ogni cartella risultati e ogni chiave colore usa solo il nome pulito.
-    "pro_0.08": "#2a78d6",  # blu di riferimento (ancora di famiglia)
-    "pro_0.04": "#4a8ddf",  # blu piu' chiaro
-    "pro_0.00": "#94b9ed",  # blu piu' chiaro di tutti (alpha=0, nessuna penalita' anti-starvation)
-    # Variante 2 layer (stessa famiglia Pro, stesso alpha=0.08): tinta piu'
-    # scura di 0.08, per segnalare "piu' profondo/complesso" con la stessa
-    # convenzione usata per GCN e SONAR sotto.
-    "pro_2l": "#163f72",  # blu scuro
-
-    # --- Famiglia MetaSTGCN (GCN, sweep sui layer): oro ---
-    "metastgcn_2l_pro_0.08": "#c9a227",  # oro scuro (2 layer, "piu' forte")
-    "metastgcn_1l_pro_0.08": "#ddc066",  # oro chiaro (1 layer)
-
-    # --- Famiglia MetaSTSONAR (sweep su L, ricorrenze): verde-teal ---
-    "metastsonar_l4_pro_0.08": "#0f9e8a",  # teal scuro (L=4, piu' ricorrenze)
-    "metastsonar_l2_pro_0.08": "#4dbfae",  # teal chiaro (L=2)
-
-    # --- Ablation (sottosistemi distinti, non un continuum): tinte indipendenti ---
-    "ablation_environment":      "#1a9e77",  # verde
-    "ablation_temporal":         "#c9a227",  # oro -- stessa tinta di metastgcn_2l:
-                                               # non compaiono mai nello stesso grafico
-    "ablation_single_dqn":       "#c94f9e",  # magenta
-    "ablation_vanilla_buffer":   "#0891b2",  # ciano-blu
-    "ablation_paper":            "#e08214",  # arancio
-
-    # --- Baseline classiche, universali in tutti i grafici ---
-    "maxpressure": "#c0392b",  # rosso
-    "fixedtime":   "#6a3d9a",  # violetto
-
-    # --- Estensioni a 150 episodi: stessa tinta del modello a 100 episodi
-    #     (stesso modello, solo allenato piu' a lungo -- non compaiono mai
-    #     insieme alla versione a 100 episodi nello stesso grafico) ---
-    "metastgat_pro_0.08_official_150ep":          "#2a78d6",  # = pro_0.08 (blu)
-    "ablation_vanilla_buffer_official_150ep":     "#0891b2",  # = vanilla_buffer (ciano-blu)
-    "metastsonar_l2_pro_0.08_official_150ep":     "#4dbfae",  # = sonar L=2 (teal chiaro)
-
-    # ── Legacy (pre-15/9/2026, sweep {0.5,0.2,0.1,0.0} e esperimenti vari) ──
-    # Mantenuti per compatibilita' con grafici gia' generati in precedenza,
-    # non piu' usati per nuovi confronti.
-    "metastgat_pro":                "#2a78d6",
-    "metastgat_pro_0.5":            "#2a78d6",
-    "metastgat_pro_0.2":            "#8e44ad",
-    "metastgat_pro_0.1":            "#c2185b",
-    "metastgat_pro_0.0":            "#1b9e77",
-    "metastgat_paper":              "#eb6834",
-    # ablation_environment/temporal/single_dqn/vanilla_buffer rimosse da qui:
-    # collidevano con le chiavi correnti (stesso nome esatto, senza suffisso)
-    # ridefinite sopra dopo la rimozione di "_official"/"_softwait" -- in un
-    # dict literal Python l'ultima assegnazione vince, quindi tenerle
-    # entrambe avrebbe silenziosamente sovrascritto i colori correnti.
-    "metastgat_pro_0.2_self_loop":  "#1f6b40",
-    "metastgat_pro_0.0_self_loop":  "#1f6b40",
-    "metastgat_pro_0.2_meta_v2":    "#b8860b",
-    "metastgat_pro_0.2_meta_v3":    "#2a78d6",
-    "metastgat_pro_0.2_meta_v3_ep100_150": "#1b9e77",
-    "metastgat_pro_0.2_official":   "#8e44ad",
-    "metastgat_pro_0.1_official":   "#c2185b",
+    # Famiglia Pro (MetaSTGAT, sweep su alpha e profondita'): blu
+    "metastgat_pro":           "#2a78d6",
+    "metastgat_pro_alpha0.04": "#4a8ddf",
+    "metastgat_pro_alpha0.00": "#94b9ed",
+    "metastgat_2l":            "#163f72",
+    # Famiglia MetaSTGCN: oro
+    "metastgcn_2l":            "#c9a227",
+    "metastgcn_1l":            "#ddc066",
+    # Famiglia MetaSTSONAR: teal
+    "metastsonar_l4":          "#0f9e8a",
+    "metastsonar_l2":          "#4dbfae",
+    # Ablation (stessa tinta di metastgcn_2l per temporal: mai nello stesso grafico)
+    "ablation_environment":    "#1a9e77",
+    "ablation_temporal":       "#c9a227",
+    "ablation_single_dqn":     "#c94f9e",
+    "ablation_vanilla_buffer": "#0891b2",
+    "ablation_paper":          "#e08214",
+    # Baseline
+    "maxpressure":             "#c0392b",
+    "fixedtime":               "#6a3d9a",
 }
 _FALLBACK_COLORS = ["#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e"]
 
@@ -184,10 +104,10 @@ TEST_CONFIGS = [
 ]
 ALL_CONFIGS = TRAIN_CONFIGS + TEST_CONFIGS
 
-# Dal 15/9/2026: ognuna delle 7 config di TEST (non quelle di training) ha 2
+# Ognuna delle 7 config di TEST (non quelle di training) ha 2
 # varianti seed aggiuntive (stesso profilo di densita'/topologia/arteria,
-# spawn/percorsi diversi -- vedi descrizioni/descrizione_configurazioni.md §"Aggiunta del
-# 15/9/2026" per le config di validazione, stessa logica qui), generate come
+# spawn/percorsi diversi -- vedi descrizioni/descrizione_configurazioni.md,
+# §"Varianti seed aggiuntive per la validazione" per la stessa logica), generate come
 # test_summary_<cfg>2.json / <cfg>3.json accanto all'originale test_summary_<cfg>.json.
 # Motivo: un singolo seed e' un punto singolo deterministico, non una stima
 # della variabilita' tra realizzazioni di traffico plausibili. load_all_summaries
@@ -208,13 +128,18 @@ _AVERAGABLE_KEYS = [
     "wait_avg_ew", "wait_max_ew", "wait_max_ew_resolved", "wait_worst",
 ]
 
-DEFAULT_MODEL_IDS = ["metastgat_pro_0.5", "metastgat_pro_0.2", "maxpressure"]
+DEFAULT_MODEL_IDS = ["metastgat_pro", "maxpressure", "fixedtime"]
+
+
+def _label_for(model_id):
+    """Nome del modello come nella tesi, se e' uno dei modelli del registro."""
+    return MODEL_REGISTRY.get(model_id, {}).get("label", model_id)
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--results-dir", default="results",
-                        help="Directory contenente results/<model_id>/test_summary_*.json")
+    parser.add_argument("--results-dir", default="outputs",
+                        help="Directory contenente <model_id>/test_summaries/test_summary_*.json")
     parser.add_argument("--model-ids", nargs="+", default=DEFAULT_MODEL_IDS,
                         help="model_id da confrontare (cartelle sotto results-dir). "
                              "Un model_id senza alcun risultato disponibile viene "
@@ -269,14 +194,14 @@ def _merge_seed_summaries(summaries):
 def load_all_summaries(results_dir, model_ids):
     """{model_id: {config_basename: summary_dict}}, solo per le combinazioni presenti.
 
-    Dal riordino del 12/9/2026 ogni cartella modello tiene i test_summary_*.json
-    dentro una sottocartella test_summaries/ (vedi results/REORGANIZATION.md);
+    Dal riordino dei risultati, ogni cartella modello tiene i test_summary_*.json
+    dentro una sottocartella test_summaries/;
     per compatibilita' con eventuali cartelle non ancora riordinate (es. un
     modello testato di fresco con test.py, che scrive ancora piatto in
     model_dir/), si cerca prima li' e poi, come fallback, direttamente in
     model_dir/.
 
-    Dal 15/9/2026: per le config di TEST (non quelle di training) cerca anche
+    Per le config di TEST (non quelle di training) cerca anche
     le varianti seed test_summary_<cfg>2.json / <cfg>3.json (vedi SEED_SUFFIXES)
     e le media con _merge_seed_summaries -- silenziosamente su 1, 2 o 3 seed
     a seconda di cosa e' stato effettivamente testato per quel modello, mai
@@ -395,7 +320,7 @@ def make_config_plot(cfg, label, role, data, model_ids, output_dir, fixed_order=
     # else: mantiene l'ordine di --model-ids cosi' come dato (--fixed-order),
     # identico in ogni config -- vedi help del flag per il caso d'uso.
 
-    # Scelta deliberata (13/9/2026): sia tt_max che wait_max_ns/ew includono SEMPRE
+    # Scelta deliberata: sia tt_max che wait_max_ns/ew includono SEMPRE
     # i veicoli che non sono ancora arrivati/non si sono ancora rimossi dallo stallo
     # entro fine episodio, contati col caso peggiore osservato (tempo trascorso finora
     # per tt_max, attesa accumulata finora per wait_max) — nessuna distinzione
@@ -447,7 +372,7 @@ def make_config_plot(cfg, label, role, data, model_ids, output_dir, fixed_order=
             values = [group_values[g][i] for g in range(len(group_names))]
             yerr = [group_stds[g][i] for g in range(len(group_names))] if group_stds else None
             bars = ax.bar(offsets, values, width=width, color=color, edgecolor="black",
-                          linewidth=0.6, label=model,
+                          linewidth=0.6, label=_label_for(model),
                           yerr=yerr, capsize=2.5, ecolor="black", error_kw={"linewidth": 0.8, "alpha": 0.7})
             for x, v, e in zip(offsets, values, yerr or [0] * len(values)):
                 if not np.isnan(v):

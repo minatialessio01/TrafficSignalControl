@@ -1,341 +1,280 @@
 """
-Punto di ingresso unico della pipeline sperimentale della tesi.
+Punto di ingresso unico: allenare, valutare e visualizzare i 15 modelli della tesi.
 
-Esegue in-process (nessun subprocess: si puo' mettere un breakpoint e debuggare
-normalmente) l'allenamento (`train.py`) e la valutazione (`test.py`) di:
-  - UN singolo modello, comodo per il debug            → --model
-  - PIU' modelli in sequenza (incl. "all")              → --models
-e alla fine chiama `plot_results.py` per generare grafici e tabelle di confronto
-(solo per un run multi-modello: con un singolo --model il confronto non avrebbe
-comunque nulla con cui confrontarsi).
+    python scripts/main.py list
+    python scripts/main.py download-models                   # pesi dalla release GitHub
+    python scripts/main.py evaluate metastgat_pro            # pesi pubblicati in models/
+    python scripts/main.py evaluate study2 --quick           # un gruppo, protocollo ridotto
+    python scripts/main.py train metastgat_pro               # allena e poi valuta
+    python scripts/main.py demo metastgat_pro                # replay nel browser
 
-Ogni modello allenabile viene allenato su UNA sola configurazione (config_train):
-a fine training, `train.py` sceglie da solo tra l'ultimo modello e il best
-model (valutati su una config di validazione) e salva il vincitore come
-`selected_model.pth`, che `test.py` usa automaticamente per la fase di
-generalizzazione sulle config di test.
-
-Uso:
-  # Debug di un solo modello (utile per mettere breakpoint in train.py/test.py)
-  python scripts/main.py --model metastgat_pro
-
-  # Tutta la pipeline in un click: 6 modelli allenabili + FixedTime + MaxPressure,
-  # allenati sulla config di training, validati e testati sulle config di
-  # generalizzazione, grafici e tabelle finali in results/plots/
-  python scripts/main.py --models all
-
-  # Un sottoinsieme di modelli
-  python scripts/main.py --models metastgat_pro fixedtime maxpressure
+I nomi accettati sono i model_id di `registry.py` oppure i gruppi study1,
+study2, study3, baselines, all. Tutto gira in-process (si possono mettere
+breakpoint in train.py/test.py). Gli output vanno in outputs/<model_id>/.
 """
 
 import argparse
+import contextlib
+import functools
 import gc
-import json
+import http.server
 import os
+import shutil
+import socketserver
 import sys
-import time
-import traceback
-from datetime import datetime
 
-import torch
-
-# Root del progetto e cartella scripts/ nel path (per "import train"/"import test"
-# e per gli import interni di src/ che train.py/test.py fanno a loro volta)
 _SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 _ROOT_DIR = os.path.dirname(_SCRIPTS_DIR)
 sys.path.insert(0, _ROOT_DIR)
 sys.path.insert(0, _SCRIPTS_DIR)
 
-import train as train_mod
-import test as test_mod
+from registry import MODEL_GROUPS, MODEL_REGISTRY, is_trainable, model_args, resolve_models  # noqa: E402
 
-
-MODEL_REGISTRY = {
-    "metastgat_pro": {
-        "model": "MetaSTGAT",
-        "ablation": "pro",
-        "trainable": True
-    },
-    "metastgat_paper": {
-        "model": "MetaSTGAT",
-        "ablation": "paper",
-        "trainable": True
-    },
-    "ablation_environment": {
-        "model": "MetaSTGAT",
-        "ablation": "environment",
-        "trainable": True
-    },
-    "ablation_temporal": {
-        "model": "MetaSTGAT",
-        "ablation": "temporal",
-        "trainable": True
-    },
-    "ablation_single_dqn": {
-        "model": "MetaSTGAT",
-        "ablation": "single_dqn",
-        "trainable": True
-    },
-    "ablation_vanilla_buffer": {
-        "model": "MetaSTGAT",
-        "ablation": "vanilla_buffer",
-        "trainable": True
-    },
-    "fixedtime": {
-        "model": "FixedTime",
-        "ablation": None,
-        "trainable": False
-    },
-    "maxpressure": {
-        "model": "MaxPressure",
-        "ablation": None,
-        "trainable": False
-    },
-}
-
-# Suddivisione train / validation / test (vedi descrizioni/descrizione_configurazioni.md):
-#   - train:      l'unica config su cui si allena (flusso "giornata lavorativa")
-#   - validation: usata da train.py (--select-best-config) per scegliere tra
-#                 final_model.pth e best_model.pt a fine training
-#   - test:       tutte le altre config, usate solo per la valutazione di
-#                 generalizzazione (mai viste in training/selezione)
-DEFAULT_TRAIN_CONFIGS = [
+TRAIN_CONFIGS = [
     "configs/config_4x4_100m_train1.json",
     "configs/config_4x4_100m_train2.json",
     "configs/config_4x4_100m_train3.json",
 ]
-DEFAULT_VALIDATION_CONFIG = "configs/config_4x4_100m_6k_flat.json"
-DEFAULT_TEST_CONFIGS = [
-    "configs/config_4x4_100m_6k_peak.json",
-    "configs/config_4x4_200m_6k_flat.json",
-    "configs/config_4x4_200m_6k_peak.json",
-    "configs/config_5x5_100m_9.4k_flat.json",
-    "configs/config_5x5_100m_9.4k_peak.json",
-    "configs/config_6x6_100m_11.5k_flat.json",
-    "configs/config_6x6_100m_11.5k_peak.json",
+VALIDATION_CONFIGS = [
+    "configs/config_4x4_100m_6k_flat.json",
+    "configs/config_4x4_100m_6k_flat2.json",
+    "configs/config_4x4_100m_6k_flat3.json",
 ]
+# Le 7 config di generalizzazione (mai viste in training); ognuna ha 5 varianti
+# di seed del traffico (suffisso "", 2, 3, 4, 5): i risultati della tesi sono
+# la media sulle 5.
+TEST_CONFIGS = [
+    "config_4x4_100m_6k_peak",
+    "config_4x4_200m_6k_flat",
+    "config_4x4_200m_6k_peak",
+    "config_5x5_100m_9.4k_flat",
+    "config_5x5_100m_9.4k_peak",
+    "config_6x6_100m_11.5k_flat",
+    "config_6x6_100m_11.5k_peak",
+]
+SEED_SUFFIXES = ["", "2", "3", "4", "5"]
+DEMO_CONFIG = "configs/config_4x4_100m_6k_peak.json"
+WEIGHTS_URL = ("https://github.com/minatialessio01/TrafficSignalControl/"
+               "releases/download/v1.0/models.zip")
 
 
-def parse_args():
-    parser = argparse.ArgumentParser(
-        description="Pipeline sperimentale Tesi — punto di ingresso unico (train + test + plot)",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-    )
-    parser.add_argument("--model", default=None, choices=list(MODEL_REGISTRY.keys()),
-                        help="Esegui UN solo modello (comodo per il debug). "
-                             "Se specificato, ha precedenza su --models.")
-    parser.add_argument("--models", nargs="+", default=["all"],
-                        help="Modelli da eseguire in sequenza. 'all' oppure "
-                             "una lista, es. 'metastgat_pro fixedtime maxpressure'.")
-    parser.add_argument("--train-configs", nargs="+", default=DEFAULT_TRAIN_CONFIGS,
-                        help="Config CityFlow di training. Se piu' di una, train.py cicla "
-                             "una variante per episodio (stesso roadnet/densita', seed diverso)")
-    parser.add_argument("--validation-config", default=DEFAULT_VALIDATION_CONFIG,
-                        help="Config CityFlow di validazione (train.py --select-best-config): "
-                             "usata a fine training per scegliere tra final_model.pth e best_model.pt")
-    parser.add_argument("--test-configs", nargs="+", default=DEFAULT_TEST_CONFIGS,
-                        help="Config CityFlow per il test di generalizzazione")
-    parser.add_argument("--episodes-per-config", type=int, default=50,
-                        help="Numero di episodi di training (episodi da 3600s: "
-                             "50x3600s = stesso tempo simulato totale dei precedenti 100x1800s)")
-    parser.add_argument("--test-episodes", type=int, default=1,
-                        help="Numero di episodi di valutazione per singola config di test. "
-                             "Default 1: a epsilon=0, con flow e seed CityFlow fissi e "
-                             "laneChange disattivato, la simulazione e' completamente "
-                             "deterministica — ripetere l'episodio non introduce varianza "
-                             "da mediare, produce solo lo stesso identico risultato N volte. "
-                             "Alza il valore solo se in futuro si introduce una vera fonte di "
-                             "variabilita' (es. piu' realizzazioni di flow con seed diversi).")
-    parser.add_argument("--results-dir", default="results",
-                        help="Directory principale dove salvare tutti gli output")
-    parser.add_argument("--plot", action="store_true",
-                        help="Forza la generazione dei grafici comparativi anche con --model singolo")
-    parser.add_argument("--no-plot", action="store_true",
-                        help="Salta la generazione dei grafici comparativi anche con --models multipli")
-    return parser.parse_args()
+def evaluation_configs(quick: bool) -> list:
+    """Protocollo completo della tesi: 3 config di training + 7 di test x 5 seed
+    (38 episodi). Con quick: solo le 7 config di test, seed base (7 episodi)."""
+    if quick:
+        return [f"configs/{c}.json" for c in TEST_CONFIGS]
+    tests = [f"configs/{c}{s}.json" for c in TEST_CONFIGS for s in SEED_SUFFIXES]
+    return TRAIN_CONFIGS + tests
 
 
-def _run_with_argv(fn, argv):
-    """Esegue fn() (una parse_args()-like) simulando sys.argv, poi lo ripristina."""
+def _call_with_argv(parse_fn, argv):
     old_argv = sys.argv
     sys.argv = argv
     try:
-        return fn()
+        return parse_fn()
     finally:
         sys.argv = old_argv
 
 
-def train_one_model(model_id, info, train_configs, episodes_per_config, output_dir, validation_config):
-    """Allena un modello (in-process) usando train.py. Se train_configs contiene piu'
-    di una config, train.py cicla una variante per episodio. Restituisce True/False."""
-    argv = [
-        "train.py",
-        "--config", *train_configs,
-        "--model", info["model"],
-        "--episodes", str(episodes_per_config),
-        "--output-dir", output_dir,
-        "--select-best-config", validation_config,
-    ]
-    if info["ablation"]:
-        argv += ["--ablation", info["ablation"]]
-
-    args = _run_with_argv(train_mod.parse_args, argv)
-    train_mod.run_training(args)
-    return True
+def _free_memory():
+    import torch
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
-def test_one_model(model_id, info, config, output_dir, n_eval):
-    """Valuta un modello (in-process) su una config, usando test.py. Restituisce
-    il summary dict prodotto da evaluate()."""
-    argv = [
-        "test.py",
-        "--config", config,
-        "--model", info["model"],
-        "--model-id", model_id,
-        "--output-dir", output_dir,
-        "--n-eval", str(n_eval),
-    ]
-    if info["ablation"]:
-        argv += ["--ablation", info["ablation"]]
+def checkpoint_for(model_id, weights_dir, outputs_dir, from_training):
+    """Checkpoint da valutare: i pesi pubblicati (default) o quelli prodotti da
+    `main.py train` in outputs/<model_id>/. None per le baseline."""
+    if not is_trainable(model_id):
+        return None
+    if from_training:
+        import test as test_mod
+        path = test_mod._find_checkpoint(os.path.join(outputs_dir, model_id))
+        if path is None:
+            sys.exit(f"[ERRORE] Nessun checkpoint in {outputs_dir}/{model_id}: "
+                     f"allena prima il modello con `main.py train {model_id}`.")
+        return path
+    path = os.path.join(weights_dir, f"{model_id}.weights.pt")
+    if not os.path.exists(path):
+        sys.exit(f"[ERRORE] Pesi non trovati: {path}\n"
+                 f"         Scaricali con `./run.sh download-models` (Windows: .\\run.ps1 download-models).")
+    return path
 
-    args = _run_with_argv(test_mod.parse_args, argv)
+
+def evaluate_model(model_id, config, output_dir, checkpoint):
+    import test as test_mod
+    argv = ["test.py", "--config", config, *model_args(model_id),
+            "--model-id", model_id, "--output-dir", output_dir]
+    if checkpoint:
+        argv += ["--checkpoint", checkpoint]
+    args = _call_with_argv(test_mod.parse_args, argv)
     return test_mod.evaluate(args)
 
 
-def run_pipeline(model_ids, args):
-    """Allena (se addestrabile) e testa ogni modello in model_ids. Ritorna
-    l'experiment_summary dict, nello stesso formato che produceva run_experiment.py."""
-    os.makedirs(args.results_dir, exist_ok=True)
+# ── Sottocomandi ─────────────────────────────────────────────────────────────
 
-    experiment_summary = {
-        "timestamp": datetime.now().isoformat(),
-        "train_configs": args.train_configs,
-        "validation_config": args.validation_config,
-        "test_configs": args.test_configs,
-        "episodes_per_config": args.episodes_per_config,
-        "test_episodes": args.test_episodes,
-        "models": model_ids,
-        "status": {},
-        "checkpoints": {},
-    }
+def cmd_list(_args):
+    print("Modelli (model_id -> nome nella tesi):")
+    for model_id, info in MODEL_REGISTRY.items():
+        kind = "" if is_trainable(model_id) else "  [baseline, non allenata]"
+        print(f"  {model_id:<26} {info['label']}{kind}")
+    print("\nGruppi:")
+    for group, members in MODEL_GROUPS.items():
+        print(f"  {group:<10} {', '.join(members)}")
 
-    start_time = time.time()
 
+def cmd_evaluate(args):
+    model_ids = resolve_models(args.models)
+    configs = args.configs or evaluation_configs(args.quick)
+    print(f"[Evaluate] {len(model_ids)} modelli x {len(configs)} config")
     for model_id in model_ids:
-        print(f"\n{'='*80}")
-        print(f"=== INIZIO PIPELINE PER MODELLO: {model_id} ===")
-        print(f"{'='*80}")
+        checkpoint = checkpoint_for(model_id, args.weights_dir, args.outputs_dir, args.from_training)
+        output_dir = os.path.join(args.outputs_dir, model_id)
+        for config in configs:
+            evaluate_model(model_id, config, output_dir, checkpoint)
+        _free_memory()
 
+    if len(model_ids) > 1 and not args.no_plots:
+        import compare_models
+        plots_dir = os.path.join(args.outputs_dir, "plots")
+        _call_with_argv(compare_models.main, [
+            "compare_models.py", "--results-dir", args.outputs_dir,
+            "--model-ids", *model_ids, "--output-dir", plots_dir])
+
+
+def cmd_train(args):
+    import train as train_mod
+    model_ids = resolve_models(args.models)
+    skipped = [m for m in model_ids if not is_trainable(m)]
+    if skipped:
+        print(f"[Train] Baseline non allenabili, solo valutate: {', '.join(skipped)}")
+    for model_id in model_ids:
+        if not is_trainable(model_id):
+            continue
         info = MODEL_REGISTRY[model_id]
-        output_dir = os.path.join(args.results_dir, model_id)
-        os.makedirs(output_dir, exist_ok=True)
+        argv = ["train.py", "--config", *TRAIN_CONFIGS, *model_args(model_id),
+                "--episodes", str(args.episodes),
+                "--select-best-config", *VALIDATION_CONFIGS,
+                "--no-soft-update",
+                "--seed", str(info["seed"]),
+                "--output-dir", os.path.join(args.outputs_dir, model_id)]
+        train_args = _call_with_argv(train_mod.parse_args, argv)
+        train_mod.run_training(train_args)
+        _free_memory()
 
-        model_status = "ok"
-
-        # --- TRAINING ---
-        if info["trainable"]:
-            print(f"\n--- 1. TRAINING ({model_id}) ---")
-            try:
-                train_one_model(model_id, info, args.train_configs,
-                                 args.episodes_per_config, output_dir,
-                                 args.validation_config)
-                experiment_summary["checkpoints"][model_id] = os.path.join(output_dir, "selected_model.pth")
-            except Exception:
-                traceback.print_exc()
-                model_status = "error_train"
-                experiment_summary["status"][model_id] = model_status
-                continue  # Salta al prossimo modello
-        else:
-            print(f"\n--- 1. TRAINING ({model_id}) --- SALTATO (non addestrabile)")
-
-        # --- TEST ---
-        # Testiamo sia sulle config di training (in-distribution: quanto va bene
-        # sui dati che ha visto/su cui e' calibrato un baseline) sia su quelle di
-        # generalizzazione -- prassi introdotta il 13/9/2026 perche' compare_models.py
-        # confronta i modelli su entrambe le categorie, non solo sulla generalizzazione.
-        print(f"\n--- 2. TEST ({model_id}) ---")
-        all_test_configs = args.train_configs + args.test_configs
-        for config in all_test_configs:
-            print(f"\n>>> Test su config: {config}")
-            try:
-                test_one_model(model_id, info, config, output_dir, args.test_episodes)
-            except Exception:
-                traceback.print_exc()
-                model_status = "error_test"
-
-        experiment_summary["status"][model_id] = model_status
-        print(f"\n=== FINE PIPELINE PER MODELLO: {model_id} (Stato: {model_status}) ===")
-
-        # Libera la memoria GPU tra un modello e l'altro: essendo tutto in-process
-        # (a differenza dei subprocess separati di prima), senza questo passaggio
-        # la memoria CUDA di piu' modelli allenati in sequenza potrebbe accumularsi.
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-
-    summary_path = os.path.join(args.results_dir, "experiment_summary.json")
-    with open(summary_path, "w") as f:
-        json.dump(experiment_summary, f, indent=4)
-
-    print(f"\n{'='*80}")
-    print(f"ESPERIMENTI COMPLETATI in {time.time() - start_time:.1f} s")
-    print(f"Summary salvato in: {summary_path}")
-    print(f"{'='*80}")
-
-    return experiment_summary
+    if not args.no_evaluate:
+        args.from_training = True
+        cmd_evaluate(args)
 
 
-def generate_plots(results_dir):
-    """Chiama plot_results.py in-process."""
-    import plot_results as plot_mod
-    argv = ["plot_results.py", "--results-dir", results_dir]
-    plot_args = _run_with_argv(plot_mod.parse_args, argv)
-    if not os.path.isdir(plot_args.results_dir):
-        print(f"[AVVISO] '{plot_args.results_dir}' non trovata: grafici saltati.")
-        return
-    print("\n--- GENERAZIONE GRAFICI ---")
-    training_logs = plot_mod.load_training_logs(plot_args.results_dir)
-    training_configs = plot_mod.load_training_configs(plot_args.results_dir)
-    test_summaries = plot_mod.load_test_summaries(plot_args.results_dir)
-    test_episodes = plot_mod.load_test_episodes(plot_args.results_dir)
+def cmd_download_models(args):
+    """Scarica dalla release GitHub lo zip con i pesi dei 13 modelli allenati
+    e lo estrae in models/."""
+    import io
+    import urllib.request
+    import zipfile
+    print(f"[Download] {args.url}")
+    with urllib.request.urlopen(args.url) as resp:
+        data = resp.read()
+    os.makedirs(args.weights_dir, exist_ok=True)
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        names = [n for n in zf.namelist() if n.endswith(".weights.pt")]
+        for name in names:
+            target = os.path.join(args.weights_dir, os.path.basename(name))
+            with zf.open(name) as src, open(target, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+    print(f"[Download] {len(names)} file di pesi in {args.weights_dir}/")
 
-    if training_logs:
-        plot_mod.plot_training_curves(training_logs, plot_args.plots_dir, training_configs=training_configs)
-        print("[Plotting] Generate curve di training (Loss e TT)")
-    if test_episodes:
-        plot_mod.plot_phase_percentages(test_episodes, plot_args.plots_dir)
-        print("[Plotting] Generati grafici percentuali fasi")
-    if test_summaries:
-        plot_mod.plot_test_bars(test_summaries, plot_args.plots_dir)
-        plot_mod.generate_tables(test_summaries, plot_args.plots_dir)
-        print("[Plotting] Generati barplot e tabelle comparative")
-    print(f"[Plotting] Tutti i grafici sono stati salvati in {plot_args.plots_dir}")
+
+def cmd_demo(args):
+    model_id = resolve_models([args.model])[0]
+    checkpoint = checkpoint_for(model_id, args.weights_dir, args.outputs_dir, args.from_training)
+    run_dir = os.path.join(args.outputs_dir, "demo", model_id)
+    evaluate_model(model_id, args.config, run_dir, checkpoint)
+
+    # Visualizzatore web di CityFlow (submodule) con la patch di tools/: carica
+    # da solo roadnet.log e replay.log dalla propria cartella.
+    viewer_dir = os.path.join(args.outputs_dir, "demo", "viewer")
+    os.makedirs(viewer_dir, exist_ok=True)
+    frontend = os.path.join(_ROOT_DIR, "CityFlow", "frontend")
+    patch = os.path.join(_ROOT_DIR, "tools", "cityflow-viewer-patch")
+    for name in ("Point.js", "style.css", "spinner.css"):
+        shutil.copy(os.path.join(frontend, name), viewer_dir)
+    for name in ("index.html", "script.js"):
+        shutil.copy(os.path.join(patch, name), viewer_dir)
+    shutil.copy(os.path.join(run_dir, "roadnet_log.json"), os.path.join(viewer_dir, "roadnet.log"))
+    shutil.copy(os.path.join(run_dir, "replay.txt"), os.path.join(viewer_dir, "replay.log"))
+
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=viewer_dir)
+    socketserver.TCPServer.allow_reuse_address = True
+    with socketserver.TCPServer(("0.0.0.0", args.port), handler) as httpd:
+        print(f"\n[Demo] {MODEL_REGISTRY[model_id]['label']} su {os.path.basename(args.config)}")
+        print(f"[Demo] Apri http://localhost:{args.port} nel browser (Ctrl+C per chiudere).")
+        print("[Demo] Tasti: Spazio pausa, frecce su/giu' velocita', sinistra/destra passo.")
+        with contextlib.suppress(KeyboardInterrupt):
+            httpd.serve_forever()
+
+
+# ── CLI ──────────────────────────────────────────────────────────────────────
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--outputs-dir", default="outputs",
+                        help="Cartella degli output (default: outputs/)")
+    common.add_argument("--weights-dir", default="models",
+                        help="Cartella dei pesi pubblicati (default: models/)")
+    common.add_argument("--from-training", action="store_true",
+                        help="Usa i checkpoint allenati con `train` in outputs/<model_id>/ "
+                             "invece dei pesi pubblicati")
+
+    eval_opts = argparse.ArgumentParser(add_help=False)
+    eval_opts.add_argument("--quick", action="store_true",
+                           help="Solo le 7 config di test con il seed base (7 episodi per "
+                                "modello) invece del protocollo completo (38)")
+    eval_opts.add_argument("--configs", nargs="+", default=None,
+                           help="Config CityFlow esplicite, al posto del protocollo")
+    eval_opts.add_argument("--no-plots", action="store_true",
+                           help="Non generare i grafici di confronto tra modelli")
+
+    sub.add_parser("list", help="Elenca modelli e gruppi")
+
+    p = sub.add_parser("download-models", help="Scarica i pesi dei modelli allenati in models/")
+    p.add_argument("--url", default=WEIGHTS_URL)
+    p.add_argument("--weights-dir", default="models")
+
+    p = sub.add_parser("evaluate", parents=[common, eval_opts],
+                       help="Valuta uno o piu' modelli")
+    p.add_argument("models", nargs="+", help="model_id o gruppi (study1, study2, study3, all)")
+
+    p = sub.add_parser("train", parents=[common, eval_opts],
+                       help="Allena uno o piu' modelli (100 episodi), poi li valuta")
+    p.add_argument("models", nargs="+", help="model_id o gruppi (study1, study2, study3, all)")
+    p.add_argument("--episodes", type=int, default=100,
+                   help="Episodi di training (default 100, come nella tesi)")
+    p.add_argument("--no-evaluate", action="store_true",
+                   help="Non valutare i modelli dopo il training")
+
+    p = sub.add_parser("demo", parents=[common],
+                       help="Simula un modello e mostra il replay nel browser")
+    p.add_argument("model", help="model_id (es. metastgat_pro, maxpressure)")
+    p.add_argument("--config", default=DEMO_CONFIG, help=f"Config da simulare (default {DEMO_CONFIG})")
+    p.add_argument("--port", type=int, default=8080)
+
+    return parser.parse_args()
 
 
 def main():
     args = parse_args()
-
-    if args.model:
-        model_ids = [args.model]
-        should_plot = args.plot  # con un solo modello, plotta solo se richiesto esplicitamente
-    else:
-        if "all" in args.models:
-            model_ids = list(MODEL_REGISTRY.keys())
-        else:
-            model_ids = [m for m in args.models if m in MODEL_REGISTRY]
-            invalid = [m for m in args.models if m not in MODEL_REGISTRY]
-            if invalid:
-                print(f"[ERRORE] Modelli non validi: {invalid}")
-                print(f"Modelli disponibili: {list(MODEL_REGISTRY.keys())}")
-                sys.exit(1)
-        should_plot = not args.no_plot  # con piu' modelli, plotta di default
-
-    run_pipeline(model_ids, args)
-
-    if should_plot:
-        generate_plots(args.results_dir)
-    else:
-        print(f"\n[Plotting] Saltato. Per generarli: python scripts/plot_results.py --results-dir {args.results_dir}")
+    try:
+        {"list": cmd_list, "download-models": cmd_download_models, "evaluate": cmd_evaluate,
+         "train": cmd_train, "demo": cmd_demo}[args.command](args)
+    except ValueError as e:
+        sys.exit(f"[ERRORE] {e}")
 
 
 if __name__ == "__main__":
