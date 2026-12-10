@@ -1,0 +1,3 @@
+[submodule "CityFlow"]
+	path = CityFlow
+	url = https://github.com/cityflow-project/CityFlow.git
