@@ -2,6 +2,10 @@
 
 *[English](README.md)*
 
+https://github.com/user-attachments/assets/2958974d-a6ba-4bca-8be8-4a4692ad3923
+
+*Max-Pressure (a sinistra) e MetaSTGAT-Pro (a destra) sullo stesso traffico: griglia 3x3, 15 minuti simulati all'ora di punta. I veicoli diventano arancioni dopo 2 minuti fermi allo stesso incrocio, rossi dopo 5.*
+
 Il codice della mia tesi magistrale: uno studio sperimentale sul reinforcement learning multi-agente per il controllo semaforico, centrato sul compromesso tra efficienza della rete (travel time medio), attesa massima di un singolo veicolo e generalizzazione a reti mai viste in training. L'architettura di partenza è **MetaSTGAT** ([Wang et al., 2022, Knowledge-Based Systems](https://doi.org/10.1016/j.knosys.2022.109166)), che coordina i semafori di una rete tramite graph attention, qui reimplementata da zero. Le varianti MetaSTGAT-Pro aggiungono feature di stato e un termine di reward per l'attesa nel caso peggiore; la tesi ne misura l'effetto variando il peso di quel termine, con uno studio di ablation e con un confronto tra meccanismi spaziali.
 
 La tesi completa (in italiano) non è pubblicata; è disponibile su richiesta.

@@ -2,6 +2,10 @@
 
 *[Italiano](README.it.md)*
 
+https://github.com/user-attachments/assets/2958974d-a6ba-4bca-8be8-4a4692ad3923
+
+*Max-Pressure (left) and MetaSTGAT-Pro (right) on the same traffic: 3x3 grid, 15 simulated minutes at rush hour. Vehicles turn orange after 2 minutes stopped at the same intersection, red after 5.*
+
 The code of my Master's thesis: an experimental study of multi-agent reinforcement learning for traffic signal control, focused on the trade-off between network efficiency (average travel time), the longest wait of any single vehicle, and generalization to road networks never seen in training. The starting architecture is **MetaSTGAT** ([Wang et al., 2022, Knowledge-Based Systems](https://doi.org/10.1016/j.knosys.2022.109166)), which coordinates the traffic lights of a network through graph attention and is reimplemented here from scratch. The MetaSTGAT-Pro variants add state features and a reward term for worst-case waiting time; the thesis measures their effect with a sweep of that reward weight, an ablation study and a comparison of spatial mechanisms.
 
 The full thesis (in Italian) is not published; it is available on request.
