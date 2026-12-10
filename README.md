@@ -1,128 +1,117 @@
-# MetaSTGAT — Replica e Ablation Study
+# MetaSTGAT-Pro: Multi-Agent Traffic Signal Control
 
-Replica e studio di ablazione del modello **MetaSTGAT** (Wang et al., 2022):
-> *"Meta-learning based spatial-temporal graph attention network for traffic signal control"*
-> Knowledge-Based Systems 250 (2022) 109166
+*[Italiano](README.it.md)*
 
-Progetto di tesi: implementazione da zero dell'architettura, ambiente di simulazione multi-intersezione su CityFlow, generazione parametrica dei dataset, sistema di ablation study a preset, e un esperimento di generalizzazione mirato (traffico multi-variante + arteria asimmetrica) per mettere alla prova sia il modello avanzato sia le baseline classiche.
+A from-scratch reimplementation of **MetaSTGAT** ([Wang et al., 2022, Knowledge-Based Systems](https://doi.org/10.1016/j.knosys.2022.109166)), a reinforcement-learning architecture that coordinates the traffic lights of a road network through graph attention. This project extends it with a reward that targets worst-case waiting time, runs a full ablation study, and tests generalization to road networks never seen in training. It is the code of my thesis.
 
----
+## Results
 
-## Indice della documentazione
+On seven held-out test configurations (grid sizes, lane lengths and traffic densities never used in training), averaged over 5 traffic seeds:
 
-Questo repository usa un file Markdown per argomento, pensato per essere letto (anche da un assistente IA) come contesto strutturato per la stesura della tesi:
+| | Fixed-Time | Max-Pressure | **MetaSTGAT-Pro** |
+|---|---:|---:|---:|
+| Worst-case wait, any single vehicle | 1311 s | 1637 s | **792 s** |
+| Average travel time | | best | +1% vs. Max-Pressure |
 
-| Documento | Cosa descrive |
-|---|---|
-| [descrizione_src.md](descrizioni/descrizione_src.md) | Codice sorgente (`src/`): ambiente MDP, architettura MetaSTGAT/STGAT e sotto-moduli, agenti (DQN/MaxPressure/FixedTime), replay buffer, logger |
-| [descrizione_environment.md](descrizioni/descrizione_environment.md) | L'ambiente di simulazione in dettaglio: CityFlow, gestione verde/giallo/rosso, formulazione MDP, ablation lato ambiente, replay/visualizzazione |
-| [descrizione_stato_meta_reward.md](descrizioni/descrizione_stato_meta_reward.md) | Stato, meta-learner (SMK/TMK) e reward del modello Pro: cosa si usa, come si calcola, perché — formula/significato/motivazione per ogni feature |
-| [descrizione_metriche.md](descrizioni/descrizione_metriche.md) | Ogni metrica di valutazione prodotta dal codice: travel time (3 varianti), throughput, percentuali di fase, coda del travel time, equità direzionale N/S vs W/E |
-| [descrizione_scripts.md](descrizioni/descrizione_scripts.md) | Script eseguibili (`scripts/`): training, test, orchestrazione della pipeline, generazione dati, grafici |
-| [descrizione_configurazioni.md](descrizioni/descrizione_configurazioni.md) | Dataset e config CityFlow: roadnet, flussi di traffico, nomenclatura, densità calibrate, arteria e varianti multi-seed per la generalizzazione |
-| [descrizione_modelli.md](descrizioni/descrizione_modelli.md) | **Il catalogo dei modelli**: quali sono stati testati e in cosa differiscono, lungo i 3 assi paper/alpha/ablation — punto di partenza, include il confronto riga-per-riga codice vs paper e il razionale di raggruppamento dell'ablation study |
-| [descrizione_letteratura_correlata.md](descrizioni/descrizione_letteratura_correlata.md) | Come PressLight/MPLight/CoLight/AttendLight/MaCAR battono MaxPressure, e cosa dicono sull'opportunità di un meta-learner in questo progetto |
-| [descrizione_gcn_sonar.md](descrizioni/descrizione_gcn_sonar.md) | Seconda parte del progetto: MetaSTGNN (GAT→GCN) e MetaSTSONAR (GAT→SONAR) — design, decisioni D1-D6, verifica pre-training, come riprodurre |
+**MetaSTGAT-Pro cuts the longest wait of any single vehicle by 52% relative to Max-Pressure** (Varaiya, 2013, the standard reactive baseline used in real traffic systems), at a 1% cost in network-wide average travel time.
 
-`implementation_plan.md` e `task.md` (spec/pianificazione iniziale della tesi) sono stati rimossi il 12/9/2026: riferivano script (`run_experiment.py`) e config (`config_4x4_200m_2k_flat`, ecc.) mai più esistiti nell'albero attuale, completamente superati dalla pipeline reale (`main.py`/`train.py`/`test.py`) e dalle config effettivamente in uso — nessuna informazione persa, recuperabili dalla cronologia git se mai servisse. `proposte_cambi.md`, `proposte_articoli.md` e `proposte_ablation.md` (documenti di brainstorm/proposta) sono stati rimossi il 13/9/2026 una volta decise le scelte che discutevano: il loro contenuto utile vive ora in `descrizioni/descrizione_stato_meta_reward.md`, `descrizioni/descrizione_letteratura_correlata.md` e `descrizioni/descrizione_modelli.md` §3. `Walkthrough_iniziale` (spiegazione introduttiva del codice, senza estensione) è stato rimosso lo stesso giorno: descriveva script (`ablation.py`, `download_real_data.py`) mai più esistiti nell'albero attuale, completamente superato da `descrizioni/descrizione_src.md`/`descrizioni/descrizione_scripts.md`.
+Two follow-up studies isolate where the gain comes from:
 
-Gli otto file `descrizione_*.md` sono stati spostati il 1/10/2026 nella cartella [descrizioni/](descrizioni/) per separarli dai documenti operativi di root; tutti i riferimenti nel repository (compresi i commenti in `src/` e `scripts/`) sono stati aggiornati di conseguenza. Lo stesso giorno sono stati rimossi `piano_tesi.md` (piano di stesura capitoli, superato dallo stato attuale della tesi in `tesi/`), `metastgat_diff_analysis.md` (il confronto riga-per-riga codice vs paper, già assorbito da tempo in `descrizioni/descrizione_modelli.md`) e `istruzioni seconda parte.md` (il piano per MetaSTGNN/MetaSTSONAR, implementato e documentato in `descrizioni/descrizione_gcn_sonar.md`): tutti e tre descrivevano scelte ormai completate o superate, nessuna informazione persa (recuperabile dalla cronologia git).
-
----
-
-## Struttura del progetto
-
-```
-CodiceTesi/
-├── README.md
-├── docker/                    # Dockerfile + requirements (ambiente di esecuzione)
-├── configs/                   # Config CityFlow (accoppiano roadnet+flow+parametri simulazione)
-├── data/                      # Roadnet e flow generati parametricamente
-├── src/
-│   ├── environment/           # Wrapper CityFlow → MDP (cityflow_env.py)
-│   ├── models/                # MetaSTGAT, STGAT e sotto-moduli (meta-GAT, meta-LSTM, ...)
-│   ├── agents/                # DQN, MaxPressure, FixedTime, replay buffer
-│   └── utils/                 # Logger di training, metriche episodiche
-├── scripts/
-│   ├── generate_synthetic_data.py   # Generazione roadnet+flow+config
-│   ├── train.py                     # Training (preset ablation, multi-config, resume)
-│   ├── test.py                      # Valutazione di un modello/baseline
-│   ├── main.py                      # Punto di ingresso: train+test+plot per 1..N modelli
-│   ├── plot_results.py              # Grafici e tabelle comparative
-│   └── inspect_replay.py            # Replay MaxPressure/random senza training, per ispezione
-└── results/                   # Checkpoint, log, metriche (creato automaticamente)
-```
-
----
-
-## Setup
-
-CityFlow funziona nativamente solo su Linux. Su Windows la soluzione usata in questo progetto è **Docker** (via WSL2):
-
-```bash
-cd docker
-docker build -t metastgat ..    # contesto = root del repo, non docker/
-```
-
-Esecuzione (monta il repo in `/workspace`, così le modifiche locali sono visibili subito senza ricostruire l'immagine):
-
-```bash
-docker run --rm -v <path-assoluto-repo>:/workspace -w /workspace metastgat \
-    python3 -u scripts/main.py --model metastgat_pro --episodes-per-config 100
-```
-
-Su Windows con WSL2, da PowerShell: `wsl.exe docker run --rm -v /mnt/c/percorso/CodiceTesi:/workspace -w /workspace metastgat python3 -u <script> <args>`.
-
----
+- **Ablation.** Removing only the state and reward terms that target worst-case wait, with the rest of the architecture and training unchanged, erases the advantage: worst-case wait rises by **85%**, close to the original paper's behavior.
+- **Spatial mechanism.** Replacing graph attention (GAT) with plain graph convolution (GCN), same reward and state, also erases it: the GAT model's worst-case wait is **54% lower** than the GCN model's. A SONAR-style wave-propagation layer (graph Laplacian oscillator) matches GAT through a different mechanism.
 
 ## Quick start
 
+You need **Git** and **Docker**. CityFlow, the traffic simulator, only builds on Linux, so everything runs in a container:
+
+- Linux / macOS: Docker Engine or Docker Desktop, then use `./run.sh`.
+- Windows: Docker Desktop, or Docker Engine inside WSL2, then use `.\run.ps1` from PowerShell (it forwards to WSL when `docker` is not on the Windows PATH).
+
 ```bash
-# 1. Genera i dati (roadnet + flow + config) — vedi descrizioni/descrizione_configurazioni.md per i parametri
-python scripts/generate_synthetic_data.py --grid 4x4 --road-length 107 --road-length-label 100 \
-    --duration 1800 --variance workday
+git clone --recursive https://github.com/minatialessio01/TrafficSignalControl.git
+cd TrafficSignalControl
 
-# 2. Un solo modello, comodo per il debug (in-process, breakpoint funzionanti)
-python scripts/main.py --model metastgat_pro --episodes-per-config 100
-
-# 3. Tutta la pipeline: 8 modelli (MetaSTGAT pro/paper, 4 ablation, FixedTime, MaxPressure),
-#    training + validazione + test di generalizzazione + grafici/tabelle finali
-python scripts/main.py --models all
+./run.sh build                           # build the image (once, about 10 minutes)
+./run.sh download-models                 # trained weights of the 13 thesis models (about 115 MB)
+./run.sh evaluate metastgat_pro --quick  # 7 test networks, a few minutes
+./run.sh demo metastgat_pro              # then open http://localhost:8080
 ```
 
-Per training/test più mirati (una config sola, preset di ablation specifico, resume da checkpoint) vedi gli esempi in [descrizione_scripts.md](descrizioni/descrizione_scripts.md).
+On Windows replace `./run.sh` with `.\run.ps1` (if PowerShell blocks scripts, use `powershell -ExecutionPolicy Bypass -File .\run.ps1 ...`). The demo simulates the chosen model on a 4x4 grid at rush hour and opens CityFlow's replay viewer in the browser (Space pauses, Up/Down change speed, Left/Right step).
 
----
+## Commands
 
-## I modelli confrontati
+| Command | What it does |
+|---|---|
+| `list` | List model ids and groups |
+| `download-models` | Download the trained weights into `models/` |
+| `evaluate <models>` | Evaluate on the thesis protocol: 38 episodes (3 training + 7 test networks x 5 traffic seeds). `--quick` runs only the 7 test networks. With more than one model it also draws the comparison plots |
+| `train <models>` | Train with the thesis protocol (100 episodes cycling over 3 training variants, final selection on 3 validation variants), then evaluate. `--episodes N` for a shorter run |
+| `demo <model>` | Simulate one network and show the replay in the browser. `--config` picks another network, `--port` another port |
+| `shell` | Open a bash shell in the container |
 
-| model_id | Modello | Ablation | Allenabile |
-|---|---|---|---|
-| `metastgat_pro` | MetaSTGAT | nessuna (completo) | sì |
-| `metastgat_paper` | MetaSTGAT | replica fedele del paper | sì |
-| `ablation_environment` | MetaSTGAT | senza reward custom/visibilità/wait/mask | sì |
-| `ablation_temporal` | MetaSTGAT | senza BPTT+burn-in | sì |
-| `ablation_rl_core` | MetaSTGAT | senza Double DQN | sì |
-| `ablation_replay_stability` | MetaSTGAT | senza PER/Huber/grad-clip/warmup | sì |
-| `fixedtime` | Fasi cicliche a tempo fisso | — | no (solo baseline) |
-| `maxpressure` | MaxPressure (Varaiya 2013) | — | no (solo baseline) |
+`<models>` takes one or more model ids or a group name. Results go to `outputs/<model_id>/` (`test_summaries/` holds one JSON per network, `test_csv/` the per-episode rows), comparison plots to `outputs/plots/`. `evaluate --from-training` evaluates the checkpoints you trained yourself instead of the downloaded weights.
 
-Dettaglio di ogni meccanismo di ablation (M1-M10) e della loro mappatura sui preset in [descrizione_modelli.md](descrizioni/descrizione_modelli.md) §1/§3.
+## Models
 
----
+| model_id | Model in the thesis | Group |
+|---|---|---|
+| `metastgat_pro` | MetaSTGAT-Pro, alpha = 0.08 (reference model) | study1, study2, study3 |
+| `metastgat_pro_alpha0.04`, `metastgat_pro_alpha0.00` | MetaSTGAT-Pro with a lower worst-case weight in the reward | study1 |
+| `ablation_paper` | All extensions off: faithful replica of the original paper | study2 |
+| `ablation_environment` | Without the MDP changes (reward, visibility, wait feature, action mask) | study2 |
+| `ablation_temporal` | Without BPTT + burn-in in the meta-LSTM | study2 |
+| `ablation_single_dqn` | Standard DQN instead of Double DQN | study2 |
+| `ablation_vanilla_buffer` | Without prioritized replay, Huber loss, gradient clipping, warm-up, cyclic exploration | study2 |
+| `metastgat_2l` | MetaSTGAT-Pro with 2 GAT layers | study3 |
+| `metastgcn_1l`, `metastgcn_2l` | GAT replaced by graph convolution, 1 or 2 layers | study3 |
+| `metastsonar_l2`, `metastsonar_l4` | GAT replaced by a SONAR layer, 2 or 4 recurrences | study3 |
+| `fixedtime`, `maxpressure` | Non-learned baselines | all studies, `baselines` |
 
-## Checkpoint e risultati
+The group `all` contains every model. The exact flags of every run (preset, alpha, number of layers, seed) are in [scripts/registry.py](scripts/registry.py).
 
-Ogni modello allenato scrive in `results/<model_id>/`:
-- `checkpoint_epXXXX.pt` — checkpoint periodico (ogni 10 episodi), `best_model.pt` — miglior travel time, `final_model.pth` — ultimo episodio, `selected_model.pth` — vincitore della selezione automatica finale (usato di default da `test.py`).
-- `training_log.csv` / `training_state.json` — metriche per episodio / stato corrente.
-- `test_<config>.csv` / `test_summary_<config>.json` / `phase_pct_<config>.png` — per ogni config di test.
+## Reproducibility
 
-Un training interrotto (Ctrl+C, o `docker stop -s SIGINT` se in container) può essere ripreso esattamente da dove si trovava con `--resume <checkpoint>` — dettaglio completo in [descrizione_scripts.md](descrizioni/descrizione_scripts.md).
+- The thesis numbers come from the original training runs; the downloaded weights are those runs' selected networks (optimizer state and replay buffer stripped, so each file is about 9 MB instead of 60 to 130 MB).
+- CityFlow is deterministic for a given traffic file, but Python's hash randomization changes the iteration order of vehicle-ID sets, and with it the order of floating-point sums and occasionally a phase choice. The thesis evaluations ran without a fixed hash seed, so re-evaluating a network does not give bit-identical numbers: on a single network the average travel time moves by a few percent between runs (up to about 9% for `metastgat_pro_alpha0.00` on the 4x4 rush-hour network). Over the full 38-episode protocol the differences average out: re-evaluating `metastgat_pro` gives a test-average travel time of 240.7 s (thesis: 241.0 s) and a worst-case wait of 780 s (thesis: 792 s). The Docker image sets `PYTHONHASHSEED=0`, so repeated runs on it are bit-identical.
+- Training uses CPU PyTorch: the original `metastgat_pro` run (100 episodes plus final selection) took about 2 hours.
 
----
+## Repository layout
 
-## Riferimento
+- **`src/environment/`**: CityFlow wrapper that turns a multi-intersection network into a Dec-POMDP: per-intersection state, action and reward, the anti-starvation action mask, and the worst-case-wait metric.
+- **`src/models/`**: MetaSTGAT and the two variants of the spatial study, MetaSTGNN (graph convolution) and MetaSTSONAR (wave propagation), plus the meta-learning modules that generate per-intersection weights.
+- **`src/agents/`**: the DQN agent (Double DQN, prioritized replay, Huber loss, BPTT) and the Fixed-Time and Max-Pressure baselines.
+- **`scripts/`**: `main.py` (the entry point behind `run.sh`), `registry.py` (the thesis models), `train.py` and `test.py` (usable directly for custom runs), plots, and synthetic network generation. `scripts/experiments/` holds one-off scripts that produced specific thesis tables and figures.
+- **`configs/`, `data/`**: CityFlow configurations, road networks and traffic flows of every training, validation and test scenario.
+- **`descrizioni/`**: in-depth documentation, one file per topic (Italian):
+
+  | File | Covers |
+  |---|---|
+  | [descrizione_src.md](descrizioni/descrizione_src.md) | Source code: MDP environment, MetaSTGAT architecture and submodules, agents, replay buffer, logger |
+  | [descrizione_environment.md](descrizioni/descrizione_environment.md) | The simulation environment: CityFlow, green/yellow/all-red phases, the MDP, environment-side ablation |
+  | [descrizione_stato_meta_reward.md](descrizioni/descrizione_stato_meta_reward.md) | State, meta-learner (SMK/TMK) and reward of the Pro model |
+  | [descrizione_metriche.md](descrizioni/descrizione_metriche.md) | Every evaluation metric: travel time, trip completion, phase usage, travel-time tail, max wait per direction |
+  | [descrizione_scripts.md](descrizioni/descrizione_scripts.md) | The scripts in `scripts/` and their options |
+  | [descrizione_configurazioni.md](descrizioni/descrizione_configurazioni.md) | Datasets and configurations: road networks, traffic flows, calibrated densities, multi-seed variants |
+  | [descrizione_modelli.md](descrizioni/descrizione_modelli.md) | Model catalog and a line-by-line code-vs-paper comparison |
+  | [descrizione_gcn_sonar.md](descrizioni/descrizione_gcn_sonar.md) | The spatial-mechanism study (GAT vs. GCN vs. SONAR): design decisions |
+  | [descrizione_letteratura_correlata.md](descrizioni/descrizione_letteratura_correlata.md) | Related work (PressLight, MPLight, CoLight, AttendLight, MaCAR) |
+
+CityFlow is a git submodule pinned to the upstream [cityflow-project/CityFlow](https://github.com/cityflow-project/CityFlow); the engine is unmodified. Only the replay viewer is patched, see [tools/cityflow-viewer-patch](tools/cityflow-viewer-patch/README.md).
+
+## Without the launcher
+
+`run.sh` is a thin wrapper around `docker run`. The equivalent manual command, from the repository root:
+
+```bash
+docker build -t traffic-signal-control .
+docker run --rm -it -v "$PWD":/workspace -w /workspace traffic-signal-control \
+    python scripts/main.py evaluate metastgat_pro --quick
+```
+
+Inside the container you can also call `scripts/train.py` and `scripts/test.py` directly; `python scripts/train.py --help` lists every option, including the individual `--no-*` ablation flags.
+
+## Reference
 
 ```bibtex
 @article{wang2022metastgat,
@@ -135,3 +124,7 @@ Un training interrotto (Ctrl+C, o `docker stop -s SIGINT` se in container) può 
   publisher={Elsevier}
 }
 ```
+
+## License
+
+MIT (see [LICENSE](LICENSE)) for this project's code. CityFlow is included as a submodule under its own license.
